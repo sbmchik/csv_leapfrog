@@ -1,0 +1,246 @@
+package ru.chsv.leapfrog.client;
+
+import net.minecraft.client.DeltaTracker;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.Font;
+import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.client.gui.LayeredDraw;
+import net.minecraft.network.chat.Component;
+import net.minecraft.util.Mth;
+import ru.chsv.leapfrog.config.ClientConfig;
+import ru.chsv.leapfrog.core.LeapStyle;
+import ru.chsv.leapfrog.core.PoseType;
+import ru.chsv.leapfrog.core.QteSetup;
+import ru.chsv.leapfrog.core.Rating;
+
+/** Весь интерфейс мода: кинополосы, QTE-панель, кольца, оценки, подсказки и итоговое табло. */
+public final class LeapHud implements LayeredDraw.Layer {
+    private static final int PANEL_W = 190;
+
+    @Override
+    public void render(GuiGraphics g, DeltaTracker delta) {
+        Minecraft mc = Minecraft.getInstance();
+        if (mc.player == null || mc.options.hideGui) return;
+        int w = g.guiWidth();
+        int h = g.guiHeight();
+        double now = ClientState.nowSec();
+
+        int bar = drawCinema(g, w, h);
+        ClientState.Session s = ClientState.session;
+        if (s != null) {
+            drawSession(g, mc, s, w, h, bar, now);
+        } else {
+            drawHints(g, mc, w, h);
+            drawResult(g, mc, w, bar, now);
+        }
+    }
+
+    // ------------------------------------------------------------------ кино
+
+    /** Рисует чёрные полосы и виньетку, возвращает высоту верхней полосы. */
+    private int drawCinema(GuiGraphics g, int w, int h) {
+        double a = CameraFx.cinemaAmount();
+        if (a <= 0.001) return 0;
+        int bar = 0;
+        if (ClientConfig.LETTERBOX.get()) {
+            bar = (int) Math.round(h * 0.10 * a);
+            g.fill(0, 0, w, bar, Ui.BLACK);
+            g.fill(0, h - bar, w, h, Ui.BLACK);
+        }
+        int top = (int) (0x58 * a);
+        g.fillGradient(0, bar, w, bar + h / 4, top << 24, 0x00000000);
+        g.fillGradient(0, h - bar - h / 4, w, h - bar, 0x00000000, top << 24);
+        return bar;
+    }
+
+    // ------------------------------------------------------------------ заход
+
+    private void drawSession(GuiGraphics g, Minecraft mc, ClientState.Session s, int w, int h, int bar, double now) {
+        Font font = mc.font;
+        drawHeader(g, font, s, w, bar);
+
+        float scale = ClientConfig.HUD_SCALE.get().floatValue();
+        QteSetup st = s.phase == ClientState.Session.Phase.QTE ? s.stage() : null;
+
+        // Кольца по центру экрана.
+        int cx = w / 2;
+        int cy = (int) (h * 0.44);
+        if (st != null && st.kind() == QteSetup.Kind.HANDS) {
+            double pr = Mth.clamp((now - s.stageStart) / st.seconds(), 0.0, 1.25);
+            scaled(g, cx, cy, scale, () -> Ui.ring(g, 0, 0, pr, st, false));
+        } else if (s.flight != null && s.flight.hop() == s.hop && !s.landSent && now >= s.ringStart - 0.02
+                && now <= s.flightEnd + 0.35) {
+            double pr = Mth.clamp((now - s.ringStart) / s.plan.land().seconds(), 0.0, 1.25);
+            scaled(g, cx, cy, scale, () -> Ui.ring(g, 0, 0, pr, s.plan.land(), false));
+            Component label = Component.translatable("hud.chsv_leapfrog.stage.land");
+            g.drawCenteredString(font, label, cx, cy + (int) (34 * scale), 0xFFFFFFFF);
+        }
+
+        // Панель QTE снизу.
+        if (st != null) {
+            int py = (int) (h * 0.66);
+            scaled(g, cx, py, scale, () -> drawQtePanel(g, font, s, st, now));
+        }
+
+        drawPopups(g, font, s, w, h, now);
+    }
+
+    private void drawHeader(GuiGraphics g, Font font, ClientState.Session s, int w, int bar) {
+        Component style = Component.translatable(s.style == LeapStyle.V
+                ? "hud.chsv_leapfrog.style.v" : "hud.chsv_leapfrog.style.o");
+        Component title = Component.translatable("hud.chsv_leapfrog.header", s.hop + 1, s.hopCount, style);
+        int tw = font.width(title);
+        int y = bar + 8;
+        Ui.panel(g, w / 2 - tw / 2 - 8, y - 4, tw + 16, 17);
+        g.drawString(font, title, w / 2 - tw / 2, y, 0xFFFFFFFF, true);
+        if (s.combo > 0) {
+            Component combo = Component.translatable("hud.chsv_leapfrog.combo", s.combo);
+            g.drawCenteredString(font, combo, w / 2, y + 18, 0xFFFFD83A);
+        }
+    }
+
+    private void drawQtePanel(GuiGraphics g, Font font, ClientState.Session s, QteSetup st, double now) {
+        boolean ring = st.kind().isRing();
+        int h = ring ? 44 : 98;
+        int x = -PANEL_W / 2;
+        int y = 0;
+        Ui.panel(g, x, y, PANEL_W, h);
+
+        Component name = Component.translatable(stageKey(st.kind()));
+        g.drawString(font, name, x + 9, y + 8, 0xFFFFFFFF, true);
+        Component key = Component.translatable("hud.chsv_leapfrog.press", keyName());
+        g.drawString(font, key, x + PANEL_W - 9 - font.width(key), y + 8, 0xFFAAAAAA, true);
+
+        int cursor = y + 22;
+        if (!ring) {
+            double marker = markerNow(s, st, now);
+            double angle = s.stageIdx > 0 ? s.values[0] : marker;
+            double power = st.kind() == QteSetup.Kind.POWER ? marker : s.plan.power().center();
+            Ui.preview(g, x + 10, cursor, PANEL_W - 20, 44, s.plan, angle, power);
+            cursor += 56;
+            Ui.bar(g, x + 10, cursor, PANEL_W - 20, 12, st, marker, false);
+        } else {
+            Component hint = Component.translatable("hud.chsv_leapfrog.ring_hint");
+            g.drawCenteredString(font, hint, 0, cursor - 2, 0xFFCCCCCC);
+        }
+
+        // Точки стадий.
+        int dotsY = y + h - 12;
+        for (int i = 0; i < s.stages.size(); i++) {
+            int dx = x + 10 + i * 10;
+            int col = i < s.stageIdx ? Ui.zoneColor(s.ratings[Math.min(2, i)] == null ? Rating.OK : s.ratings[Math.min(2, i)])
+                    : i == s.stageIdx ? 0xFFFFFFFF : 0xFF555555;
+            g.fill(dx - 1, dotsY - 1, dx + 6, dotsY + 6, Ui.BLACK);
+            g.fill(dx, dotsY, dx + 5, dotsY + 5, col);
+        }
+    }
+
+    private static double markerNow(ClientState.Session s, QteSetup st, double now) {
+        return ru.chsv.leapfrog.core.Qte.markerAt(st, now - s.stageStart);
+    }
+
+    private void drawPopups(GuiGraphics g, Font font, ClientState.Session s, int w, int h, double now) {
+        int baseY = (int) (h * 0.27);
+        int i = 0;
+        for (int k = s.popups.size() - 1; k >= 0 && i < 5; k--, i++) {
+            ClientState.Popup p = s.popups.get(k);
+            double age = now - p.at();
+            if (age < 0 || age > 1.6) continue;
+            float alpha = (float) Mth.clamp(1.0 - (age - 1.0) / 0.6, 0.0, 1.0);
+            int slide = (int) ((1.0 - Math.min(1.0, age / 0.15)) * 8);
+            int y = baseY + i * 11 + slide - (int) (age * 6);
+            int color = Ui.withAlpha(p.color(), alpha);
+            if ((color >>> 24) > 4) {
+                g.drawCenteredString(font, p.text(), w / 2 + 110, y, color);
+            }
+        }
+    }
+
+    // ------------------------------------------------------------------ вне захода
+
+    private void drawHints(GuiGraphics g, Minecraft mc, int w, int h) {
+        if (!ClientConfig.SHOW_HINTS.get()) return;
+        PoseType mine = ClientState.poseOf(mc.player.getId());
+        Component text;
+        if (mine.active()) {
+            text = Component.translatable("hud.chsv_leapfrog.hint.posed",
+                    Component.translatable(mine == PoseType.O ? "hud.chsv_leapfrog.pose.o" : "hud.chsv_leapfrog.pose.v"),
+                    Keys.POSE.getTranslatedKeyMessage());
+        } else if (ClientEvents.hasTarget(mc)) {
+            text = Component.translatable("hud.chsv_leapfrog.hint.leap",
+                    ClientConfig.JUMP_STARTS_LEAP.get() ? mc.options.keyJump.getTranslatedKeyMessage()
+                            : Keys.LEAP.getTranslatedKeyMessage());
+        } else {
+            return;
+        }
+        Font font = mc.font;
+        int tw = font.width(text);
+        int y = h - 64;
+        Ui.panel(g, w / 2 - tw / 2 - 7, y - 5, tw + 14, 18);
+        g.drawString(font, text, w / 2 - tw / 2, y, 0xFFFFFFFF, true);
+    }
+
+    private void drawResult(GuiGraphics g, Minecraft mc, int w, int bar, double now) {
+        ClientState.Result r = ClientState.lastResult;
+        if (r == null) return;
+        double age = now - r.shownAt();
+        if (age > 3.2) {
+            ClientState.lastResult = null;
+            return;
+        }
+        float alpha = (float) Mth.clamp(1.0 - (age - 2.5) / 0.7, 0.0, 1.0);
+        float pop = (float) (1.0 + 0.25 * Math.max(0.0, 1.0 - age / 0.25));
+
+        String titleKey = switch (r.reason()) {
+            case 0 -> "hud.chsv_leapfrog.result.clean";
+            case 1 -> "hud.chsv_leapfrog.result.stumble";
+            default -> "hud.chsv_leapfrog.result.abort";
+        };
+        int color = switch (r.reason()) {
+            case 0 -> 0xFF55FF55;
+            case 1 -> 0xFFFF5555;
+            default -> 0xFFAAAAAA;
+        };
+        Font font = mc.font;
+        Component title = Component.translatable(titleKey);
+        Component score = Component.translatable("hud.chsv_leapfrog.result.score", r.score(), r.combo());
+        int pw = Math.max(font.width(title) * 2, font.width(score)) + 28;
+        int top = bar + 14;
+        g.pose().pushPose();
+        g.pose().translate(w / 2f, top, 0);
+        g.pose().scale(pop, pop, 1f);
+        Ui.panel(g, -pw / 2, 0, pw, 44);
+        g.pose().pushPose();
+        g.pose().scale(2f, 2f, 1f);
+        int c1 = Ui.withAlpha(color, alpha);
+        if ((c1 >>> 24) > 4) g.drawCenteredString(font, title, 0, 6, c1);
+        g.pose().popPose();
+        int c2 = Ui.withAlpha(0xFFFFFFFF, alpha);
+        if ((c2 >>> 24) > 4) g.drawCenteredString(font, score, 0, 30, c2);
+        g.pose().popPose();
+    }
+
+    // ------------------------------------------------------------------ утилиты
+
+    private static void scaled(GuiGraphics g, int cx, int cy, float scale, Runnable body) {
+        g.pose().pushPose();
+        g.pose().translate(cx, cy, 0);
+        g.pose().scale(scale, scale, 1f);
+        body.run();
+        g.pose().popPose();
+    }
+
+    private static Component keyName() {
+        Minecraft mc = Minecraft.getInstance();
+        return mc.options.keyJump.getTranslatedKeyMessage();
+    }
+
+    private static String stageKey(QteSetup.Kind k) {
+        return switch (k) {
+            case ANGLE -> "hud.chsv_leapfrog.stage.angle";
+            case POWER -> "hud.chsv_leapfrog.stage.power";
+            case HANDS -> "hud.chsv_leapfrog.stage.hands";
+            case LAND -> "hud.chsv_leapfrog.stage.land";
+        };
+    }
+}
