@@ -1,8 +1,10 @@
 package ru.chsv.leapfrog.client;
 
-import com.mojang.math.Axis;
+import com.mojang.blaze3d.platform.InputConstants;
 import com.mojang.blaze3d.vertex.PoseStack;
+import com.mojang.math.Axis;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.player.AbstractClientPlayer;
 import net.minecraft.client.player.Input;
 import net.minecraft.client.player.LocalPlayer;
@@ -15,24 +17,129 @@ import net.neoforged.neoforge.client.event.ClientPlayerNetworkEvent;
 import net.neoforged.neoforge.client.event.ClientTickEvent;
 import net.neoforged.neoforge.client.event.InputEvent;
 import net.neoforged.neoforge.client.event.MovementInputUpdateEvent;
+import net.neoforged.neoforge.client.event.RenderFrameEvent;
 import net.neoforged.neoforge.client.event.RenderPlayerEvent;
 import net.neoforged.neoforge.client.event.ViewportEvent;
 import net.neoforged.neoforge.event.tick.PlayerTickEvent;
 import net.neoforged.neoforge.network.PacketDistributor;
-import ru.chsv.leapfrog.config.ClientConfig;
+import ru.chsv.leapfrog.config.LeapConfig;
+import ru.chsv.leapfrog.core.LeapRules;
 import ru.chsv.leapfrog.core.PoseType;
 import ru.chsv.leapfrog.net.Payloads.LeapRequestC2S;
 import ru.chsv.leapfrog.net.Payloads.PoseRequestC2S;
 
 /** Клиентские события игровой шины: ввод, тики, камера, отрисовка поз. */
 public final class ClientEvents {
-    private static final double TARGET_RANGE = 8.0;
-    private static final double TARGET_LATERAL = 1.4;
     private static final int REQUEST_COOLDOWN_TICKS = 15;
 
     private static boolean renderPushed;
 
-    // ------------------------------------------------------------------ тик и клавиши
+    // ------------------------------------------------------------------ клавиши
+
+    /**
+     * Нажатия ловим «сырыми»: в фокусе клиентские тики идут в разы реже, и опрос в тике испортил бы тайминг QTE.
+     */
+    @SubscribeEvent
+    public void onKey(InputEvent.Key event) {
+        Minecraft mc = Minecraft.getInstance();
+        if (mc.player == null || mc.level == null || mc.screen != null) return;
+        if (event.getAction() != InputConstants.PRESS) return;
+        int key = event.getKey();
+        int scan = event.getScanCode();
+
+        if (Keys.POSE.matches(key, scan)) {
+            if (ClientState.session == null) togglePose(mc);
+            return;
+        }
+        boolean leapKey = Keys.LEAP.matches(key, scan);
+        boolean jumpKey = mc.options.keyJump.matches(key, scan);
+        if (ClientState.session != null) {
+            if (leapKey || jumpKey) QteController.onPress();
+            return;
+        }
+        if (leapKey) requestLeap(mc);
+    }
+
+    /** Во время QTE левая кнопка мыши тоже «нажать», а не бить и не ломать блоки. */
+    @SubscribeEvent
+    public void onMouse(InputEvent.MouseButton.Pre event) {
+        Minecraft mc = Minecraft.getInstance();
+        if (ClientState.session == null || mc.screen != null || mc.player == null) return;
+        if (event.getButton() == 0 && event.getAction() == InputConstants.PRESS) {
+            QteController.onPress();
+            event.setCanceled(true);
+        }
+    }
+
+    @SubscribeEvent
+    public void onInteraction(InputEvent.InteractionKeyMappingTriggered event) {
+        if (ClientState.session == null) return;
+        event.setCanceled(true);
+        event.setSwingHand(false);
+    }
+
+    /**
+     * G — поза O, Ctrl+G — поза V. Своя поза той же клавишей снимается, Shift снимает любую.
+     * Из V по G становишься O, из O по Ctrl+G становишься V.
+     */
+    private static void togglePose(Minecraft mc) {
+        PoseType mine = ClientState.poseOf(mc.player.getId());
+        boolean shift = Screen.hasShiftDown();
+        PoseType want = Screen.hasControlDown() ? PoseType.V : PoseType.O;
+
+        int request;
+        if (shift) {
+            if (!mine.active()) return;
+            request = PoseType.NONE.id;
+        } else if (mine == want) {
+            request = PoseType.NONE.id;
+        } else {
+            request = want.id;
+        }
+        PacketDistributor.sendToServer(new PoseRequestC2S(request));
+    }
+
+    private static void requestLeap(Minecraft mc) {
+        LocalPlayer p = mc.player;
+        if (ClientState.ticks - ClientState.lastLeapRequestTick < REQUEST_COOLDOWN_TICKS) return;
+        if (!hasTarget(mc)) {
+            // Если клавиша чехарды совпадает с пробелом, «никого впереди» при каждом обычном прыжке — это спам.
+            if (!Keys.LEAP.same(mc.options.keyJump)) {
+                p.displayClientMessage(Component.translatable("message.chsv_leapfrog.no_target"), true);
+            }
+            return;
+        }
+        ClientState.lastLeapRequestTick = ClientState.ticks;
+        // При разбеге не тормозим: сервер запомнит спринт, а клиент добежит до точки отрыва сам.
+        if (!p.isSprinting()) ClientState.pendingLeapUntil = ClientState.ticks + 10;
+        PacketDistributor.sendToServer(new LeapRequestC2S());
+    }
+
+    /** Есть ли перед игроком стоящий в позе, через которого можно прыгнуть (те же правила, что на сервере). */
+    public static boolean hasTarget(Minecraft mc) {
+        LocalPlayer me = mc.player;
+        if (me == null || mc.level == null) return false;
+        Vec3 look = me.getLookAngle();
+        Vec3 dir = new Vec3(look.x, 0, look.z);
+        if (dir.lengthSqr() < 1.0E-4) return false;
+        dir = dir.normalize();
+        double min = LeapConfig.reachMinSafe();
+        double max = LeapConfig.reachMaxSafe();
+        for (AbstractClientPlayer o : mc.level.players()) {
+            if (o == me || !ClientState.poseOf(o.getId()).active()) continue;
+            double rx = o.getX() - me.getX();
+            double rz = o.getZ() - me.getZ();
+            double along = rx * dir.x + rz * dir.z;
+            double lateral = Math.abs(rx * dir.z - rz * dir.x);
+            if (along >= min && along <= max && lateral <= LeapRules.LATERAL_LIMIT
+                    && Math.abs(o.getY() - me.getY()) <= LeapRules.VERTICAL_LIMIT) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    // ------------------------------------------------------------------ тики
 
     @SubscribeEvent
     public void onClientTick(ClientTickEvent.Post event) {
@@ -43,72 +150,26 @@ public final class ClientEvents {
         ClientState.CHANGES.values().removeIf(c -> ClientState.ticks - c.tick() > 12);
         QteController.tick();
 
-        boolean inSession = ClientState.session != null;
-        while (Keys.LEAP.consumeClick()) {
-            if (inSession) QteController.onPress();
-            else requestLeap(mc);
-        }
-        while (mc.options.keyJump.consumeClick()) {
-            if (inSession) QteController.onPress();
-        }
+        // Нажатия уже обработаны в onKey: здесь только выкидываем накопленные «клики», чтобы не копились.
         while (Keys.POSE.consumeClick()) {
-            if (!inSession) togglePose(mc);
+            // пусто
         }
-    }
-
-    private static void togglePose(Minecraft mc) {
-        PoseType mine = ClientState.poseOf(mc.player.getId());
-        int request;
-        if (!mine.active()) {
-            request = switch (ClientConfig.POSE_PREFERENCE.get()) {
-                case O -> PoseType.O.id;
-                case V -> PoseType.V.id;
-                case SERVER_DEFAULT -> -1;
-            };
-        } else if (mc.player.isShiftKeyDown()) {
-            request = mine.next().id;
-        } else {
-            request = PoseType.NONE.id;
+        while (Keys.LEAP.consumeClick()) {
+            // пусто
         }
-        PacketDistributor.sendToServer(new PoseRequestC2S(request));
-    }
-
-    private static void requestLeap(Minecraft mc) {
-        LocalPlayer p = mc.player;
-        if (ClientState.poseOf(p.getId()).active()) return;
-        if (ClientState.ticks - ClientState.lastLeapRequestTick < REQUEST_COOLDOWN_TICKS) return;
-        if (!hasTarget(mc)) {
-            p.displayClientMessage(Component.translatable("message.chsv_leapfrog.no_target"), true);
-            return;
-        }
-        ClientState.lastLeapRequestTick = ClientState.ticks;
-        ClientState.pendingLeapUntil = ClientState.ticks + 10;
-        PacketDistributor.sendToServer(new LeapRequestC2S());
-    }
-
-    /** Есть ли перед игроком стоящий в позе, через которого можно прыгнуть. */
-    public static boolean hasTarget(Minecraft mc) {
-        LocalPlayer me = mc.player;
-        if (me == null || mc.level == null) return false;
-        Vec3 look = me.getLookAngle();
-        Vec3 dir = new Vec3(look.x, 0, look.z);
-        if (dir.lengthSqr() < 1.0E-4) return false;
-        dir = dir.normalize();
-        for (AbstractClientPlayer o : mc.level.players()) {
-            if (o == me || !ClientState.poseOf(o.getId()).active()) continue;
-            double rx = o.getX() - me.getX();
-            double rz = o.getZ() - me.getZ();
-            double along = rx * dir.x + rz * dir.z;
-            double lateral = Math.abs(rx * dir.z - rz * dir.x);
-            if (along > 0.5 && along < TARGET_RANGE && lateral <= TARGET_LATERAL
-                    && Math.abs(o.getY() - me.getY()) <= 1.5) {
-                return true;
+        if (ClientState.session != null) {
+            while (mc.options.keyJump.consumeClick()) {
+                // пусто
             }
         }
-        return false;
     }
 
-    // ------------------------------------------------------------------ ввод движения
+    @SubscribeEvent
+    public void onRenderFrame(RenderFrameEvent.Pre event) {
+        FocusFx.frame();
+    }
+
+    // ------------------------------------------------------------------ движение
 
     @SubscribeEvent
     public void onMovementInput(MovementInputUpdateEvent event) {
@@ -116,9 +177,12 @@ public final class ClientEvents {
         if (mc.player == null || event.getEntity() != mc.player) return;
         Input in = event.getInput();
 
+        ClientState.Anim anim = ClientState.ANIMS.get(mc.player.getId());
+        boolean falling = anim != null && anim.kind() == 4 && ClientState.ticks - anim.startTick() < anim.durationTicks();
         boolean frozen = ClientState.session != null
                 || ClientState.ticks < ClientState.pendingLeapUntil
-                || ClientState.poseOf(mc.player.getId()).active();
+                || ClientState.poseOf(mc.player.getId()).active()
+                || falling;
         if (frozen) {
             in.forwardImpulse = 0f;
             in.leftImpulse = 0f;
@@ -126,26 +190,20 @@ public final class ClientEvents {
             in.jumping = false;
             return;
         }
-        // Пробел рядом со стоящим в позе запускает чехарду вместо обычного прыжка.
-        if (in.jumping && ClientConfig.JUMP_STARTS_LEAP.get() && mc.player.onGround() && hasTarget(mc)) {
+        // Если клавиша чехарды зажата рядом со стоящим в позе, обычный прыжок не нужен.
+        if (in.jumping && Keys.LEAP.isDown() && hasTarget(mc)) {
             in.jumping = false;
-            requestLeap(mc);
         }
-    }
-
-    /** Во время QTE левая кнопка мыши — тоже «нажать», а не бить и не ломать блоки. */
-    @SubscribeEvent
-    public void onInteraction(InputEvent.InteractionKeyMappingTriggered event) {
-        if (ClientState.session == null) return;
-        if (event.isAttack()) QteController.onPress();
-        event.setCanceled(true);
-        event.setSwingHand(false);
     }
 
     @SubscribeEvent
     public void onPlayerTickPre(PlayerTickEvent.Pre event) {
-        if (event.getEntity() instanceof LocalPlayer lp) {
-            QteController.steerPlayer(lp);
+        if (!(event.getEntity() instanceof LocalPlayer lp)) return;
+        QteController.steerPlayer(lp);
+        // В позе стоим как вкопанные: толчки от других игроков не должны сбивать позу.
+        if (ClientState.session == null && ClientState.poseOf(lp.getId()).active()) {
+            Vec3 d = lp.getDeltaMovement();
+            lp.setDeltaMovement(0.0, d.y, 0.0);
         }
     }
 
@@ -186,10 +244,11 @@ public final class ClientEvents {
         // Наклон нужен в системе координат корпуса (после ванильного поворота на 180 − yaw), поэтому оборачиваем в него.
         float yaw = Mth.rotLerp(partial, pl.yBodyRotO, pl.yBodyRot);
         ps.mulPose(Axis.YP.rotationDegrees(180f - yaw));
-        ps.translate(0f, PoseAnim.HIP, 0f);
+        if (v.lift() != 0f) ps.translate(0f, v.lift(), 0f);
+        ps.translate(0f, v.pivot(), 0f);
         ps.mulPose(Axis.XP.rotationDegrees(-v.tilt()));
         if (v.roll() != 0f) ps.mulPose(Axis.ZP.rotationDegrees(v.roll()));
-        ps.translate(0f, -PoseAnim.HIP, 0f);
+        ps.translate(0f, -v.pivot(), 0f);
         ps.mulPose(Axis.YP.rotationDegrees(-(180f - yaw)));
     }
 
@@ -208,6 +267,7 @@ public final class ClientEvents {
     @SubscribeEvent
     public void onLogout(ClientPlayerNetworkEvent.LoggingOut event) {
         QteController.abortLocal();
+        FocusFx.reset();
         ClientState.reset();
     }
 }

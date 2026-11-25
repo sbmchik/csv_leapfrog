@@ -16,6 +16,10 @@ final class LeapSession {
     final int id;
     final UUID leaper;
     final LeapStyle style;
+    /** Режим фокуса (слоу-мо у прыгающего): включён при разбеге. */
+    final boolean focus;
+    /** Во сколько раз сервер ждёт дольше обычного: клиент в фокусе идёт медленнее. */
+    final double timeScale;
     /** Стоящие в порядке прыжков. */
     final List<UUID> bases;
     /** Дистанции всех кандидатов вдоль направления прыжка (по возрастанию) и индексы выбранных в цепочке. */
@@ -45,6 +49,8 @@ final class LeapSession {
         this.id = id;
         this.leaper = leaper;
         this.style = style;
+        this.focus = style == LeapStyle.V;
+        this.timeScale = ru.chsv.leapfrog.core.LeapRules.timeScale(style);
         this.bases = bases;
         this.along = along;
         this.chain = chain;

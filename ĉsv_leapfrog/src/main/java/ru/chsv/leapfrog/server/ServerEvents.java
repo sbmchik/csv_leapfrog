@@ -49,8 +49,11 @@ public final class ServerEvents {
 
     @SubscribeEvent
     public void onDamage(LivingDamageEvent.Post event) {
-        if (LeapConfig.EXIT_ON_HURT.get() && event.getEntity() instanceof ServerPlayer p) {
-            PoseManager.clear(p);
+        if (event.getEntity() instanceof ServerPlayer p) {
+            LeapService.onHurt(p, event.getNewDamage());
+            if (LeapConfig.EXIT_ON_HURT.get()) {
+                PoseManager.clear(p);
+            }
         }
     }
 }

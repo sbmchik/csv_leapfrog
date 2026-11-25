@@ -148,7 +148,9 @@ public final class Payloads {
      */
     public record LeapBeginS2C(int sessionId, int hop, int hopCount, int style, int baseId,
                                double distance, double gapToNext, double difficulty,
-                               boolean fullQte, int prevLand, int combo) implements CustomPacketPayload {
+                               boolean fullQte, int prevLand, int combo,
+                               boolean focus, double runLen, double originX, double originZ,
+                               double dirX, double dirZ) implements CustomPacketPayload {
         public static final Type<LeapBeginS2C> TYPE = new Type<>(id("leap_begin"));
         public static final StreamCodec<ByteBuf, LeapBeginS2C> CODEC =
                 StreamCodec.ofMember(LeapBeginS2C::write, LeapBeginS2C::read);
@@ -165,11 +167,18 @@ public final class Payloads {
             b.writeBoolean(fullQte);
             b.writeInt(prevLand);
             b.writeInt(combo);
+            b.writeBoolean(focus);
+            b.writeDouble(runLen);
+            b.writeDouble(originX);
+            b.writeDouble(originZ);
+            b.writeDouble(dirX);
+            b.writeDouble(dirZ);
         }
 
         static LeapBeginS2C read(ByteBuf b) {
             return new LeapBeginS2C(b.readInt(), b.readInt(), b.readInt(), b.readInt(), b.readInt(),
-                    b.readDouble(), b.readDouble(), b.readDouble(), b.readBoolean(), b.readInt(), b.readInt());
+                    b.readDouble(), b.readDouble(), b.readDouble(), b.readBoolean(), b.readInt(), b.readInt(),
+                    b.readBoolean(), b.readDouble(), b.readDouble(), b.readDouble(), b.readDouble(), b.readDouble());
         }
 
         @Override
@@ -216,8 +225,11 @@ public final class Payloads {
         }
     }
 
-    /** Анимация для всех зрителей: kind 1 — полёт, 2 — спотыкание, 3 — эффектное приземление. */
-    public record LeapAnimS2C(int entityId, int kind, int ticks) implements CustomPacketPayload {
+    /**
+     * Анимация для всех зрителей: kind 1 — полёт, 2 — спотыкание, 3 — эффектное приземление, 4 — падение.
+     * Для падения {@code variant} — вариант 0..5 (см. LeapRules.pickFall).
+     */
+    public record LeapAnimS2C(int entityId, int kind, int ticks, int variant) implements CustomPacketPayload {
         public static final Type<LeapAnimS2C> TYPE = new Type<>(id("leap_anim"));
         public static final StreamCodec<ByteBuf, LeapAnimS2C> CODEC =
                 StreamCodec.ofMember(LeapAnimS2C::write, LeapAnimS2C::read);
@@ -226,10 +238,11 @@ public final class Payloads {
             b.writeInt(entityId);
             b.writeInt(kind);
             b.writeInt(ticks);
+            b.writeInt(variant);
         }
 
         static LeapAnimS2C read(ByteBuf b) {
-            return new LeapAnimS2C(b.readInt(), b.readInt(), b.readInt());
+            return new LeapAnimS2C(b.readInt(), b.readInt(), b.readInt(), b.readInt());
         }
 
         @Override
@@ -238,7 +251,7 @@ public final class Payloads {
         }
     }
 
-    /** Конец захода. reason: 0 — чисто, 1 — споткнулся, 2 — прервано/таймаут. */
+    /** Конец захода. reason: 0 — чисто, 1 — споткнулся или упал, 2 — прервано/таймаут, 3 — помешали. */
     public record LeapEndS2C(int sessionId, int reason, int score, int combo, int landRating, int finalPoseId)
             implements CustomPacketPayload {
         public static final Type<LeapEndS2C> TYPE = new Type<>(id("leap_end"));

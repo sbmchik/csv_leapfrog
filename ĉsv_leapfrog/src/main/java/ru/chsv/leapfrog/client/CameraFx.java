@@ -63,6 +63,13 @@ public final class CameraFx {
             }
         }
 
+        // Фокус: едва заметное «сердцебиение» кадра.
+        double focus = FocusFx.amount();
+        if (focus > 0.0) {
+            pitch += 0.45 * Math.sin(now * 6.3) * focus;
+            roll += 0.5 * Math.sin(now * 3.1) * focus;
+        }
+
         // Касание земли: затухающая тряска.
         double dt = now - ClientState.shakeAt;
         if (dt >= 0 && dt < 0.7) {
@@ -78,7 +85,8 @@ public final class CameraFx {
         double k = ClientConfig.FOV_KICK.get();
         if (k <= 0.0) return 0.0;
         double now = ClientState.nowSec();
-        double d = 0.0;
+        // Фокус: кадр «наезжает» на цель.
+        double d = -6.0 * FocusFx.amount();
 
         ClientState.Session s = ClientState.session;
         if (s != null) {

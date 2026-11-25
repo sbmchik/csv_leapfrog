@@ -15,6 +15,7 @@ import ru.chsv.leapfrog.config.LeapConfig;
 import ru.chsv.leapfrog.core.ChainPlanner;
 import ru.chsv.leapfrog.core.LeapOutcome;
 import ru.chsv.leapfrog.core.LeapPlan;
+import ru.chsv.leapfrog.core.LeapRules;
 import ru.chsv.leapfrog.core.LeapStyle;
 import ru.chsv.leapfrog.core.PoseType;
 import ru.chsv.leapfrog.core.Rating;
@@ -33,13 +34,13 @@ import java.util.Map;
 import java.util.UUID;
 
 /**
- * Серверная логика чехарды: подбор цепочки, конечный автомат QTE → полёт → приземление, комбо.
+ * Серверная логика чехарды: подбор цепочки, конечный автомат QTE → полёт → приземление, комбо, падения.
  * Сервер авторитетен: клиент присылает только «куда нажал», оценку и траекторию считает сервер (общий core).
+ *
+ * Причины конца захода (LeapEndS2C.reason): 0 — чисто, 1 — споткнулся/упал, 2 — прервано/таймаут, 3 — помешали.
  */
 public final class LeapService {
     private static final int LAND_WAIT_TICKS = 8;
-    private static final double LATERAL_LIMIT = 1.1;
-    private static final double VERTICAL_LIMIT = 1.5;
 
     private static final Map<UUID, LeapSession> SESSIONS = new HashMap<>();
     private static final Map<UUID, Long> COOLDOWN = new HashMap<>();
@@ -54,12 +55,14 @@ public final class LeapService {
 
     // ------------------------------------------------------------------ старт
 
+    /** Начать чехарду. Можно и из позы: последний в очереди встаёт и прыгает через остальных. */
     public static void start(ServerPlayer p) {
         long now = p.level().getGameTime();
         Long cd = COOLDOWN.get(p.getUUID());
         if (SESSIONS.containsKey(p.getUUID()) || (cd != null && now < cd)) return;
-        if (PoseManager.get(p).active() || !p.onGround() || p.isPassenger() || p.isSpectator()) return;
+        if (!p.onGround() || p.isPassenger() || p.isSpectator() || p.isInWaterOrBubble()) return;
 
+        boolean wasPosed = PoseManager.get(p).active();
         Vec3 look = p.getLookAngle();
         Vec3 dir = new Vec3(look.x, 0, look.z);
         if (dir.lengthSqr() < 1.0E-4) return;
@@ -77,7 +80,8 @@ public final class LeapService {
             double rz = o.getZ() - origin.z;
             double along = rx * d.x + rz * d.z;
             double lateral = Math.abs(rx * d.z - rz * d.x);
-            if (along > 0 && lateral <= LATERAL_LIMIT && Math.abs(o.getY() - origin.y) <= VERTICAL_LIMIT) {
+            if (along > 0 && lateral <= LeapRules.LATERAL_LIMIT
+                    && Math.abs(o.getY() - origin.y) <= LeapRules.VERTICAL_LIMIT) {
                 cands.add(new Cand(o, along));
             }
         }
@@ -96,7 +100,9 @@ public final class LeapService {
         List<UUID> bases = new ArrayList<>();
         for (int idx : chain) bases.add(cands.get(idx).player().getUUID());
 
-        LeapStyle style = LeapStyle.fromRunUp(p.isSprinting());
+        // Из позы разбега нет: стиль O. Иначе стиль решает спринт в момент нажатия.
+        if (wasPosed) PoseManager.clear(p);
+        LeapStyle style = wasPosed ? LeapStyle.O : LeapStyle.fromRunUp(p.isSprinting());
         LeapSession s = new LeapSession(nextId++, p.getUUID(), style, bases, arr, chain, origin, d);
         SESSIONS.put(p.getUUID(), s);
         beginHop(p, s);
@@ -111,24 +117,30 @@ public final class LeapService {
         ServerPlayer base = p.server.getPlayerList().getPlayer(s.bases.get(s.hop));
         PoseType baseType = base == null ? PoseType.NONE : PoseManager.get(base);
         if (!baseType.active()) {
-            // Следующий успел встать из позы: заход заканчивается здесь.
-            end(p, s, 0, true);
+            // Стоящий успел встать из позы: заход заканчивается здесь.
+            end(p, s, 3, false);
             return;
         }
         int idx = s.chain.get(s.hop);
-        double distance = Math.max(0.6, s.along[idx] - (s.hop == 0 ? 0.0 : alongOf(s, p)));
+        double distance = Math.max(0.6, s.hop == 0 ? s.along[idx] : s.along[idx] - alongOf(s, p));
+        // При разбеге прыжок считается от точки отрыва, а всё лишнее до неё клиент пробегает сам.
+        double flightDistance = s.hop == 0 ? Math.max(0.6, LeapRules.flightDistance(s.style, distance)) : distance;
+        double runLen = s.hop == 0 ? LeapRules.runLength(s.style, distance) : 0.0;
         double gap = ChainPlanner.gapAfter(s.along, idx);
         double difficulty = LeapConfig.DIFFICULTY.get();
         boolean full = s.hop == 0;
 
-        s.plan = LeapPlan.create(s.style, baseType, distance, gap, difficulty);
+        s.plan = LeapPlan.create(s.style, baseType, flightDistance, gap, difficulty);
         s.phase = LeapSession.Phase.AWAIT_QTE;
         s.phaseStart = p.level().getGameTime();
-        s.qteTimeoutTicks = (int) Math.ceil(s.plan.maxQteSeconds(full) * 20.0) + LeapConfig.QTE_GRACE_TICKS.get();
+        int runWait = s.focus ? (int) Math.ceil(LeapRules.runTicks(runLen) * s.timeScale) : 0;
+        s.qteTimeoutTicks = (int) Math.ceil(s.plan.maxQteSeconds(full) * 20.0 * s.timeScale)
+                + runWait + LeapConfig.QTE_GRACE_TICKS.get();
         s.landReceived = false;
 
         PacketDistributor.sendToPlayer(p, new LeapBeginS2C(s.id, s.hop, s.chain.size(), s.style.ordinal(),
-                baseType.id, distance, gap, difficulty, full, s.lastLandOrdinal, s.combo));
+                baseType.id, flightDistance, gap, difficulty, full, s.lastLandOrdinal, s.combo,
+                s.focus, runLen, s.origin.x, s.origin.z, s.dir.x, s.dir.z));
     }
 
     // ------------------------------------------------------------------ ответы клиента
@@ -140,7 +152,7 @@ public final class LeapService {
         boolean full = s.hop == 0;
         LeapPlan plan = s.plan;
         Rating angleR = plan.angle().rate(r.angle());
-        // В повторных прыжках цепочки сила и руки не запрашиваются: берём идеальные значения.
+        // В повторных прыжках цепочки сила и руки не запрашиваются: берём хорошие значения.
         double power = full ? r.power() : plan.power().center();
         Rating powerR = full ? plan.power().rate(power) : Rating.GOOD;
         Rating handsR = full ? plan.hands().rate(r.hands()) : Rating.GOOD;
@@ -149,7 +161,7 @@ public final class LeapService {
         long now = p.level().getGameTime();
         s.phase = LeapSession.Phase.FLIGHT;
         s.phaseStart = now;
-        s.flightEnd = now + s.outcome.durationTicks();
+        s.flightEnd = now + (long) Math.ceil(s.outcome.durationTicks() * s.timeScale);
         s.landReceived = false;
         s.lastLand = null;
 
@@ -157,14 +169,7 @@ public final class LeapService {
         PacketDistributor.sendToPlayer(p, new LeapFlightS2C(s.id, s.hop, o.apex(), o.travel(), o.landOffset(),
                 o.durationTicks(), o.clipped(), o.tooTight(), o.overshoot(), s.dir.x, s.dir.z,
                 angleR.ordinal(), powerR.ordinal(), handsR.ordinal()));
-        PacketDistributor.sendToPlayersTrackingEntityAndSelf(p, new LeapAnimS2C(p.getId(), 1, o.durationTicks()));
-
-        // Лёгкий толчок руками: стоящий слегка подаётся вперёд.
-        ServerPlayer base = p.server.getPlayerList().getPlayer(s.bases.get(s.hop));
-        if (base != null && o.shove() > 0) {
-            base.setDeltaMovement(base.getDeltaMovement().add(s.dir.x * o.shove(), 0, s.dir.z * o.shove()));
-            base.hurtMarked = true;
-        }
+        sendAnim(p, 1, o.durationTicks(), 0, s.timeScale);
         effects(p, true, false, false);
     }
 
@@ -188,6 +193,10 @@ public final class LeapService {
                 SESSIONS.remove(s.leaper);
                 continue;
             }
+            if (interrupted(server, p, s)) {
+                end(p, s, 3, false);
+                continue;
+            }
             long now = p.level().getGameTime();
             switch (s.phase) {
                 case AWAIT_QTE -> {
@@ -201,10 +210,29 @@ public final class LeapService {
                     }
                 }
                 case AWAIT_LAND -> {
-                    if (s.landReceived || now - s.phaseStart > LAND_WAIT_TICKS) finishHop(p, s);
+                    if (s.landReceived || now - s.phaseStart > LAND_WAIT_TICKS * s.timeScale) finishHop(p, s);
                 }
             }
         }
+    }
+
+    /**
+     * «Помешали»: цель пропала (встала из позы или ушла), прыгающий в воде или сильно сбился с линии.
+     * Допуски средние, чтобы одно случайное касание не срывало заход.
+     */
+    private static boolean interrupted(MinecraftServer server, ServerPlayer p, LeapSession s) {
+        if (s.hop >= s.bases.size()) return false;
+        ServerPlayer base = server.getPlayerList().getPlayer(s.bases.get(s.hop));
+        if (base == null || !PoseManager.get(base).active()) return true;
+        if (p.isInWaterOrBubble() || p.isPassenger() || p.isSpectator()) return true;
+        double lateral = Math.abs((p.getX() - s.origin.x) * s.dir.z - (p.getZ() - s.origin.z) * s.dir.x);
+        return lateral > LeapRules.LATERAL_ABORT;
+    }
+
+    /** Урон прыгающему во время захода срывает его (мелкие царапины меньше 1 HP не считаются). */
+    public static void onHurt(ServerPlayer p, float amount) {
+        LeapSession s = SESSIONS.get(p.getUUID());
+        if (s != null && amount >= 1.0f) end(p, s, 3, false);
     }
 
     // ------------------------------------------------------------------ итоги прыжка
@@ -216,25 +244,35 @@ public final class LeapService {
         s.lastLandOrdinal = land.ordinal();
         p.fallDistance = 0;
 
-        boolean clean = !o.clipped() && land != Rating.MISS;
+        int fall = LeapConfig.RAGDOLL.get()
+                ? LeapRules.pickFall(o.clipped(), land, s.focus, p.getRandom().nextDouble(), p.getRandom().nextDouble())
+                : -1;
+        boolean clean = !o.clipped() && land != Rating.MISS && fall < 0;
         int points = land.points + (o.clipped() ? 0 : 2);
         s.score += points * (1 + s.combo);
         s.combo = clean ? s.combo + 1 : 0;
 
-        int stumble = LeapOutcome.stumbleTicks(land, o.clipped(), LeapConfig.STUMBLE_TICKS.get());
-        if (stumble > 0) {
-            p.addEffect(new MobEffectInstance(MobEffects.MOVEMENT_SLOWDOWN, stumble, 2, false, false, false));
-            PacketDistributor.sendToPlayersTrackingEntityAndSelf(p, new LeapAnimS2C(p.getId(), 2, stumble));
-        } else if (land == Rating.PERFECT) {
-            PacketDistributor.sendToPlayersTrackingEntityAndSelf(p, new LeapAnimS2C(p.getId(), 3, 8));
+        if (fall >= 0) {
+            p.addEffect(new MobEffectInstance(MobEffects.MOVEMENT_SLOWDOWN, LeapRules.FALL_TICKS, 6, false, false, false));
+            sendAnim(p, 4, LeapRules.FALL_TICKS, fall, 1.0);
+            fallEffects(p);
+        } else {
+            int stumble = LeapOutcome.stumbleTicks(land, o.clipped(), LeapConfig.STUMBLE_TICKS.get());
+            if (stumble > 0) {
+                p.addEffect(new MobEffectInstance(MobEffects.MOVEMENT_SLOWDOWN, stumble, 2, false, false, false));
+                sendAnim(p, 2, stumble, 0, 1.0);
+            } else if (land == Rating.PERFECT) {
+                sendAnim(p, 3, 8, 0, 1.0);
+            }
+            effects(p, false, o.clipped(), land == Rating.PERFECT);
         }
-        effects(p, false, o.clipped(), land == Rating.PERFECT);
 
         if (clean && s.hop + 1 < s.chain.size()) {
             s.hop++;
             beginHop(p, s);
         } else {
-            end(p, s, o.clipped() || land == Rating.MISS ? 1 : 0, !o.clipped());
+            boolean bad = o.clipped() || land == Rating.MISS || fall >= 0;
+            end(p, s, bad ? 1 : 0, !o.clipped() && fall < 0);
         }
     }
 
@@ -246,13 +284,16 @@ public final class LeapService {
     private static void end(ServerPlayer p, LeapSession s, int reason, boolean takePose) {
         SESSIONS.remove(s.leaper);
         COOLDOWN.put(s.leaper, p.level().getGameTime() + LeapConfig.COOLDOWN_TICKS.get());
+        p.fallDistance = 0;
 
         int finalPose = 0;
-        if (takePose && reason != 2 && LeapConfig.FINISH_IN_POSE.get()) {
+        if (takePose && (reason == 0 || reason == 1) && LeapConfig.FINISH_IN_POSE.get()) {
             ServerPlayer last = p.server.getPlayerList().getPlayer(s.bases.get(Math.min(s.hop, s.bases.size() - 1)));
             PoseType t = last == null ? PoseType.O : PoseManager.get(last);
             if (!t.active()) t = LeapConfig.defaultPose();
-            finalPose = PoseManager.set(p, t).id;
+            // Встаём, как только приземлимся и остановимся: сразу на конце захода игрок ещё может быть в воздухе.
+            PoseManager.queue(p, t);
+            finalPose = t.id;
         }
         PacketDistributor.sendToPlayer(p, new LeapEndS2C(s.id, reason, s.score, s.combo,
                 s.lastLandOrdinal, finalPose));
@@ -268,7 +309,24 @@ public final class LeapService {
         COOLDOWN.remove(p.getUUID());
     }
 
-    // ------------------------------------------------------------------ эффекты
+    // ------------------------------------------------------------------ анимации и эффекты
+
+    /**
+     * Анимация для самого игрока идёт в его (возможно замедленных) клиентских тиках, для остальных — в обычных.
+     * Поэтому зрителям длительность растягивается на {@code observerScale}.
+     */
+    private static void sendAnim(ServerPlayer p, int kind, int ticks, int variant, double observerScale) {
+        PacketDistributor.sendToPlayer(p, new LeapAnimS2C(p.getId(), kind, ticks, variant));
+        PacketDistributor.sendToPlayersTrackingEntity(p,
+                new LeapAnimS2C(p.getId(), kind, (int) Math.ceil(ticks * observerScale), variant));
+    }
+
+    private static void fallEffects(ServerPlayer p) {
+        if (!LeapConfig.PLAY_EFFECTS.get()) return;
+        ServerLevel level = p.serverLevel();
+        level.playSound(null, p.getX(), p.getY(), p.getZ(), SoundEvents.PLAYER_BIG_FALL, SoundSource.PLAYERS, 0.9f, 1.1f);
+        level.sendParticles(ParticleTypes.POOF, p.getX(), p.getY() + 0.2, p.getZ(), 14, 0.4, 0.1, 0.4, 0.03);
+    }
 
     private static void effects(ServerPlayer p, boolean takeoff, boolean clipped, boolean perfect) {
         if (!LeapConfig.PLAY_EFFECTS.get()) return;

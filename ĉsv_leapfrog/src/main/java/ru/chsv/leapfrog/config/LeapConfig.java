@@ -19,6 +19,7 @@ public final class LeapConfig {
     public static final ModConfigSpec.BooleanValue FINISH_IN_POSE;
     public static final ModConfigSpec.BooleanValue EXIT_ON_HURT;
     public static final ModConfigSpec.BooleanValue PLAY_EFFECTS;
+    public static final ModConfigSpec.BooleanValue RAGDOLL;
 
     static {
         ModConfigSpec.Builder b = new ModConfigSpec.Builder();
@@ -64,6 +65,9 @@ public final class LeapConfig {
         QTE_GRACE_TICKS = b.comment("Запас времени сервера на ответ клиента в тиках (защита от лагов).")
                 .translation(p + "qteGraceTicks")
                 .defineInRange("qteGraceTicks", 40, 10, 400);
+        RAGDOLL = b.comment("Падения при неудачном прыжке (кувырок, на спину, на бок и т. д.). Если выключить, будет только спотыкание.")
+                .translation(p + "ragdoll")
+                .define("ragdoll", true);
         PLAY_EFFECTS = b.comment("Звуки и частицы чехарды.")
                 .translation(p + "playEffects")
                 .define("playEffects", true);
@@ -73,6 +77,26 @@ public final class LeapConfig {
     }
 
     private LeapConfig() {
+    }
+
+    /**
+     * Дальность прыжка для клиента: серверный конфиг приходит с сервера при входе, а до этого читать его нельзя.
+     * Поэтому с запасным значением, чтобы подсказки не падали.
+     */
+    public static double reachMaxSafe() {
+        try {
+            return REACH_MAX.get();
+        } catch (IllegalStateException e) {
+            return REACH_MAX.getDefault();
+        }
+    }
+
+    public static double reachMinSafe() {
+        try {
+            return REACH_MIN.get();
+        } catch (IllegalStateException e) {
+            return REACH_MIN.getDefault();
+        }
     }
 
     /** Поза по умолчанию с защитой от NONE. */

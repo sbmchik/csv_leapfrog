@@ -85,6 +85,40 @@ public final class CoreSelfTest {
             }
         }
 
+        // разбег
+        check(LeapRules.runLength(LeapStyle.V, 6.0) > 3.3 && LeapRules.runLength(LeapStyle.V, 6.0) < 3.5, "V: бежим до точки отрыва");
+        check(LeapRules.runLength(LeapStyle.V, 2.0) == 0.0, "V: уже близко — разбега нет");
+        check(LeapRules.runLength(LeapStyle.O, 6.0) == 0.0, "O: разбега нет");
+        check(LeapRules.flightDistance(LeapStyle.V, 6.0) == LeapRules.TAKEOFF_V, "V: прыжок считается от точки отрыва");
+        check(LeapRules.flightDistance(LeapStyle.O, 6.0) == 6.0, "O: прыжок считается от места");
+        check(LeapRules.runTicks(2.8) == 10, "10 тиков на 2.8 блока");
+        check(LeapRules.timeScale(LeapStyle.V) > 2.5 && LeapRules.timeScale(LeapStyle.O) == 1.0, "масштаб времени");
+        // прыжок от точки отрыва: идеальное нажатие даёт чистый результат и для V
+        LeapPlan vt = LeapPlan.create(LeapStyle.V, PoseType.V, LeapRules.TAKEOFF_V, Double.POSITIVE_INFINITY, 1.0);
+        LeapOutcome vo = LeapOutcome.compute(vt, vt.angle().center(), vt.power().center(), Rating.PERFECT);
+        check(!vo.clipped() && vo.landOffset() >= LeapOutcome.MIN_LAND_OFFSET, "V от точки отрыва: чисто");
+
+        // падения
+        check(LeapRules.pickFall(true, Rating.PERFECT, false, 0.99, 0.0) == 0, "задел спину -> падение");
+        check(LeapRules.pickFall(false, Rating.MISS, false, 0.99, 0.0) == 1, "промах приземления -> падение");
+        check(LeapRules.pickFall(false, Rating.GOOD, false, 0.0, 0.5) == -1, "хорошее приземление не падает");
+        check(LeapRules.pickFall(false, Rating.OK, false, 0.1, 0.0) >= 0, "OK иногда падает (шанс 20%)");
+        check(LeapRules.pickFall(false, Rating.OK, false, 0.5, 0.0) == -1, "OK обычно обходится");
+        check(LeapRules.pickFall(false, Rating.OK, true, 0.3, 0.0) >= 0, "в фокусе шанс выше (35%)");
+        boolean[] seen = new boolean[LeapRules.FALL_VARIANTS];
+        for (double a = 0; a < 1; a += 0.05) {
+            for (boolean clipped : new boolean[]{true, false}) {
+                int f = LeapRules.pickFall(clipped, Rating.MISS, false, 0.0, a);
+                check(f >= 0 && f < LeapRules.FALL_VARIANTS, "вариант в границах");
+                seen[f] = true;
+            }
+            int f2 = LeapRules.pickFall(true, Rating.GOOD, false, 0.0, a);
+            seen[f2] = true;
+        }
+        for (int i = 0; i < seen.length; i++) check(seen[i], "вариант падения " + i + " достижим");
+        check(LeapRules.pickFall(true, Rating.MISS, false, 0.0, 5.0) >= 0 && LeapRules.pickFall(true, Rating.MISS, false, 0.0, -3.0) >= 0,
+                "случайные вне 0..1 не ломают выбор");
+
         System.out.println("OK: " + checks + " проверок пройдено");
     }
 }

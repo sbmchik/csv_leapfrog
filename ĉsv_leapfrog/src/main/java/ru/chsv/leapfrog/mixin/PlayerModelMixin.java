@@ -1,8 +1,8 @@
 package ru.chsv.leapfrog.mixin;
 
 import net.minecraft.client.model.PlayerModel;
-import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.util.Mth;
+import net.minecraft.world.entity.LivingEntity;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
@@ -10,7 +10,7 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 import ru.chsv.leapfrog.client.PoseAnim;
 
 /**
- * Ставит углы конечностей после ванильной анимации. Если миксин не применился, мод всё равно работает:
+ * Ставит углы конечностей и головы после ванильной анимации. Если миксин не применился, мод всё равно работает:
  * корпус наклоняется через PoseStack, просто руки и ноги остаются ванильными.
  */
 @Mixin(PlayerModel.class)
@@ -23,9 +23,14 @@ public class PlayerModelMixin {
         if (PoseAnim.currentId != entity.getId() || v == null || !v.active()) return;
 
         PlayerModel<?> m = (PlayerModel<?>) (Object) this;
-        // Голова должна смотреть туда же, куда игрок, несмотря на наклон корпуса.
-        float headComp = v.tilt() * Mth.DEG_TO_RAD;
-        m.head.xRot = Mth.clamp(m.head.xRot - headComp, -1.25f, 1.0f);
+        if (v.headLock()) {
+            // V: голова опущена (подбородок к груди), чтобы не получить пяткой в лицо.
+            m.head.xRot = v.headBias();
+        } else {
+            // Остальные позы: голова смотрит туда же, куда игрок, несмотря на наклон корпуса.
+            float comp = Mth.wrapDegrees(v.tilt()) * Mth.DEG_TO_RAD;
+            m.head.xRot = Mth.clamp(m.head.xRot - comp, -1.25f, 1.0f);
+        }
 
         m.rightArm.xRot = v.armR();
         m.leftArm.xRot = v.armL();
@@ -40,7 +45,7 @@ public class PlayerModelMixin {
         m.rightLeg.yRot = 0f;
         m.leftLeg.yRot = 0f;
 
-        // Второй слой скина копирует позу базового слоя в конце ванильного setupAnim — копируем заново.
+        // Второй слой скина копирует позу базового слоя в конце ванильного setupAnim: копируем заново.
         m.hat.copyFrom(m.head);
         m.leftPants.copyFrom(m.leftLeg);
         m.rightPants.copyFrom(m.rightLeg);

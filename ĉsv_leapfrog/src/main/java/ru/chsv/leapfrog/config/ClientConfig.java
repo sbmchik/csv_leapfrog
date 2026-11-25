@@ -2,7 +2,7 @@ package ru.chsv.leapfrog.config;
 
 import net.neoforged.neoforge.common.ModConfigSpec;
 
-/** Клиентские настройки: камера, интерфейс, предпочтения. */
+/** Клиентские настройки: камера, интерфейс, фокус. */
 public final class ClientConfig {
     public static final ModConfigSpec SPEC;
 
@@ -15,22 +15,15 @@ public final class ClientConfig {
         KEEP
     }
 
-    public enum PosePreference {
-        /** Брать позу из серверного конфига. */
-        SERVER_DEFAULT,
-        O,
-        V
-    }
-
     public static final ModConfigSpec.EnumValue<CameraMode> CAMERA_MODE;
     public static final ModConfigSpec.BooleanValue CINEMATIC;
     public static final ModConfigSpec.DoubleValue CINEMATIC_INTENSITY;
     public static final ModConfigSpec.DoubleValue FOV_KICK;
     public static final ModConfigSpec.BooleanValue LETTERBOX;
+    public static final ModConfigSpec.BooleanValue FOCUS_SLOWMO;
+    public static final ModConfigSpec.DoubleValue FOCUS_FX;
     public static final ModConfigSpec.DoubleValue HUD_SCALE;
     public static final ModConfigSpec.BooleanValue SHOW_HINTS;
-    public static final ModConfigSpec.BooleanValue JUMP_STARTS_LEAP;
-    public static final ModConfigSpec.EnumValue<PosePreference> POSE_PREFERENCE;
     public static final ModConfigSpec.BooleanValue UI_SOUNDS;
 
     static {
@@ -55,6 +48,15 @@ public final class ClientConfig {
                 .define("letterbox", true);
         b.pop();
 
+        b.push("focus");
+        FOCUS_SLOWMO = b.comment("Слоу-мо в чехарде с разбегом: замедляется только ваш клиент, у остальных всё идёт как обычно.")
+                .translation(p + "focusSlowmo")
+                .define("focusSlowmo", true);
+        FOCUS_FX = b.comment("Сила визуального эффекта фокуса: оттенок, виньетка, линии скорости (0 — выключить).")
+                .translation(p + "focusFx")
+                .defineInRange("focusFx", 1.0, 0.0, 1.5);
+        b.pop();
+
         b.push("interface");
         HUD_SCALE = b.comment("Размер интерфейса QTE.")
                 .translation(p + "hudScale")
@@ -65,15 +67,6 @@ public final class ClientConfig {
         UI_SOUNDS = b.comment("Звуки интерфейса QTE (щелчки, оценки).")
                 .translation(p + "uiSounds")
                 .define("uiSounds", true);
-        b.pop();
-
-        b.push("controls");
-        JUMP_STARTS_LEAP = b.comment("Прыжок (пробел) рядом со стоящим в позе запускает чехарду.")
-                .translation(p + "jumpStartsLeap")
-                .define("jumpStartsLeap", true);
-        POSE_PREFERENCE = b.comment("Какую позу принимать по клавише: из серверного конфига, всегда O или всегда V.")
-                .translation(p + "posePreference")
-                .defineEnum("posePreference", PosePreference.SERVER_DEFAULT);
         b.pop();
 
         SPEC = b.build();

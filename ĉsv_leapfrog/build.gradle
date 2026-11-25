@@ -49,6 +49,8 @@ var generateModMetadata = tasks.register('generateModMetadata', ProcessResources
             mod_authors      : mod_authors,
             mod_description  : mod_description
     ]
+    // Кодировка подстановки: без этого на Windows русский текст в neoforge.mods.toml портится.
+    filteringCharset = 'UTF-8'
     inputs.properties replaceProperties
     expand replaceProperties
     from "src/main/templates"

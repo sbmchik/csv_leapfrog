@@ -35,7 +35,8 @@ public final class ClientHandlers {
     }
 
     public static void onLeapAnim(LeapAnimS2C msg, IPayloadContext ctx) {
-        ClientState.ANIMS.put(msg.entityId(), new ClientState.Anim(msg.kind(), ClientState.ticks, msg.ticks()));
+        ClientState.ANIMS.put(msg.entityId(),
+                new ClientState.Anim(msg.kind(), ClientState.ticks, msg.ticks(), msg.variant()));
     }
 
     public static void onLeapEnd(LeapEndS2C msg, IPayloadContext ctx) {

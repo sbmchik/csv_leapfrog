@@ -25,6 +25,7 @@ public final class LeapHud implements LayeredDraw.Layer {
         int h = g.guiHeight();
         double now = ClientState.nowSec();
 
+        drawFocus(g, w, h, now);
         int bar = drawCinema(g, w, h);
         ClientState.Session s = ClientState.session;
         if (s != null) {
@@ -33,6 +34,50 @@ public final class LeapHud implements LayeredDraw.Layer {
             drawHints(g, mc, w, h);
             drawResult(g, mc, w, bar, now);
         }
+    }
+
+    // ------------------------------------------------------------------ фокус
+
+    /**
+     * Эффект концентрации при разбеге: холодный оттенок, затемнение по краям и линии скорости.
+     * Это не чёрно-белый фильтр (настоящее обесцвечивание требует шейдера), а контрастная «ледяная» подача.
+     */
+    private void drawFocus(GuiGraphics g, int w, int h, double now) {
+        double amt = FocusFx.amount() * ClientConfig.FOCUS_FX.get();
+        if (amt <= 0.01) return;
+        ClientState.Session s = ClientState.session;
+        boolean flying = s != null && s.phase == ClientState.Session.Phase.FLIGHT;
+
+        g.fill(0, 0, w, h, (((int) (0x34 * amt)) << 24) | 0x0A2240);
+
+        int steps = 14;
+        int sw = Math.max(2, w / 36);
+        for (int i = 0; i < steps; i++) {
+            float f = 1f - i / (float) steps;
+            int a = (int) (0x78 * amt * f * f);
+            if (a <= 0) continue;
+            int col = Math.min(a, 0x7F) << 24;
+            g.fill(i * sw, 0, (i + 1) * sw, h, col);
+            g.fill(w - (i + 1) * sw, 0, w - i * sw, h, col);
+        }
+
+        int n = flying ? 44 : 22;
+        java.util.Random r = new java.util.Random((long) (now * 16.0) * 7919L + 13L);
+        float min = Math.min(w, h);
+        g.pose().pushPose();
+        g.pose().translate(w / 2f, h / 2f, 0f);
+        for (int i = 0; i < n; i++) {
+            float ang = r.nextFloat() * 360f;
+            float r0 = min * (0.34f + 0.20f * r.nextFloat());
+            float r1 = r0 + min * (0.10f + 0.30f * r.nextFloat());
+            int a = (int) (0x58 * amt * (0.35 + 0.65 * r.nextFloat()) * (flying ? 1.0 : 0.6));
+            if (a <= 4) continue;
+            g.pose().pushPose();
+            g.pose().mulPose(com.mojang.math.Axis.ZP.rotationDegrees(ang));
+            g.fill((int) r0, -1, (int) r1, 1, (Math.min(a, 0x7F) << 24) | 0xCFE8FF);
+            g.pose().popPose();
+        }
+        g.pose().popPose();
     }
 
     // ------------------------------------------------------------------ кино
@@ -161,23 +206,31 @@ public final class LeapHud implements LayeredDraw.Layer {
     private void drawHints(GuiGraphics g, Minecraft mc, int w, int h) {
         if (!ClientConfig.SHOW_HINTS.get()) return;
         PoseType mine = ClientState.poseOf(mc.player.getId());
-        Component text;
+        boolean target = ClientEvents.hasTarget(mc);
+        Component leapKey = Keys.LEAP.getTranslatedKeyMessage();
+        Component poseKey = Keys.POSE.getTranslatedKeyMessage();
+
+        java.util.List<Component> lines = new java.util.ArrayList<>();
         if (mine.active()) {
-            text = Component.translatable("hud.chsv_leapfrog.hint.posed",
-                    Component.translatable(mine == PoseType.O ? "hud.chsv_leapfrog.pose.o" : "hud.chsv_leapfrog.pose.v"),
-                    Keys.POSE.getTranslatedKeyMessage());
-        } else if (ClientEvents.hasTarget(mc)) {
-            text = Component.translatable("hud.chsv_leapfrog.hint.leap",
-                    ClientConfig.JUMP_STARTS_LEAP.get() ? mc.options.keyJump.getTranslatedKeyMessage()
-                            : Keys.LEAP.getTranslatedKeyMessage());
+            // Позиционные %1$s: в одной строке ключ повторяется, и счёт аргументов не должен расходиться.
+            lines.add(Component.translatable(mine == PoseType.O
+                    ? "hud.chsv_leapfrog.hint.posed.o" : "hud.chsv_leapfrog.hint.posed.v", poseKey));
+            if (target) lines.add(Component.translatable("hud.chsv_leapfrog.hint.posed.jump", leapKey));
+        } else if (target) {
+            lines.add(Component.translatable("hud.chsv_leapfrog.hint.leap", leapKey));
         } else {
             return;
         }
+
         Font font = mc.font;
-        int tw = font.width(text);
-        int y = h - 64;
-        Ui.panel(g, w / 2 - tw / 2 - 7, y - 5, tw + 14, 18);
-        g.drawString(font, text, w / 2 - tw / 2, y, 0xFFFFFFFF, true);
+        int tw = 0;
+        for (Component c : lines) tw = Math.max(tw, font.width(c));
+        int ph = 8 + lines.size() * 11;
+        int y = h - 60 - (lines.size() - 1) * 11;
+        Ui.panel(g, w / 2 - tw / 2 - 7, y - 5, tw + 14, ph);
+        for (int i = 0; i < lines.size(); i++) {
+            g.drawString(font, lines.get(i), w / 2 - tw / 2, y + i * 11, 0xFFFFFFFF, true);
+        }
     }
 
     private void drawResult(GuiGraphics g, Minecraft mc, int w, int bar, double now) {
@@ -194,11 +247,13 @@ public final class LeapHud implements LayeredDraw.Layer {
         String titleKey = switch (r.reason()) {
             case 0 -> "hud.chsv_leapfrog.result.clean";
             case 1 -> "hud.chsv_leapfrog.result.stumble";
+            case 3 -> "hud.chsv_leapfrog.result.cancel";
             default -> "hud.chsv_leapfrog.result.abort";
         };
         int color = switch (r.reason()) {
             case 0 -> 0xFF55FF55;
             case 1 -> 0xFFFF5555;
+            case 3 -> 0xFFFFAA00;
             default -> 0xFFAAAAAA;
         };
         Font font = mc.font;
@@ -230,9 +285,9 @@ public final class LeapHud implements LayeredDraw.Layer {
         g.pose().popPose();
     }
 
+    /** Показываем клавишу чехарды (она переназначаема), а не жёстко пробел. */
     private static Component keyName() {
-        Minecraft mc = Minecraft.getInstance();
-        return mc.options.keyJump.getTranslatedKeyMessage();
+        return Keys.LEAP.getTranslatedKeyMessage();
     }
 
     private static String stageKey(QteSetup.Kind k) {

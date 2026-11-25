@@ -64,8 +64,8 @@ public final class ClientState {
         ticks = 0;
     }
 
-    /** Анимация модели: kind 1 — полёт, 2 — спотыкание, 3 — эффектное приземление. */
-    public record Anim(int kind, int startTick, int durationTicks) {
+    /** Анимация модели: kind 1 — полёт, 2 — спотыкание, 3 — эффектное приземление, 4 — падение (variant 0..5). */
+    public record Anim(int kind, int startTick, int durationTicks, int variant) {
         public float progress(float partial) {
             if (durationTicks <= 0) return 1f;
             return (ticks + partial - startTick) / (float) durationTicks;
@@ -110,6 +110,14 @@ public final class ClientState {
         public double ringStart;
         public boolean landSent;
         public boolean shaken;
+
+        /** Фокус (слоу-мо) и разбег до точки отрыва. */
+        public boolean focus;
+        public double runLen;
+        public double ox, oz, dirX, dirZ;
+        public boolean runDone = true;
+        public boolean qteDone;
+        public boolean resultSent;
 
         public int combo;
         public int score;
