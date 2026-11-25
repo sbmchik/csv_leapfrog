@@ -79,6 +79,10 @@ public final class QteController {
             s.stages.add(s.plan.power());
             s.stages.add(s.plan.hands());
         }
+        double stagesSum = 0.0;
+        for (QteSetup q : s.stages) stagesSum += q.seconds();
+        s.runBudget = LeapRules.runBudget(stagesSum);
+        s.boostUntil = 0.0;
         s.stageIdx = 0;
         s.stageStart = nowSec();
         s.hopStart = s.stageStart;
@@ -194,6 +198,7 @@ public final class QteController {
 
         s.stageIdx++;
         s.stageStart = nowSec();
+        s.boostUntil = s.stageStart + 0.30; // каждое нажатие подталкивает бегущего вперёд
         if (s.stageIdx >= s.stages.size()) {
             s.qteDone = true;
             s.phase = ClientState.Session.Phase.WAIT;
@@ -275,7 +280,12 @@ public final class QteController {
                 if (remaining <= 0.04) {
                     s.runDone = true;
                 } else {
-                    double step = Math.min(LeapRules.RUN_SPEED, remaining);
+                    // Бежит всё время QTE (ванильная анимация бега идёт сама по шагу), нажатия подталкивают,
+                    // после финального нажатия добегает до точки отрыва.
+                    double now = nowSec();
+                    double target = LeapRules.runTarget(s.runLen, now - s.hopStart, s.runBudget,
+                            s.stageIdx, s.stages.size(), s.qteDone);
+                    double step = LeapRules.runStep(s.runLen, traveled, target, s.qteDone, now < s.boostUntil);
                     p.setDeltaMovement(s.dirX * step, dm.y, s.dirZ * step);
                 }
             }

@@ -25,6 +25,7 @@ public class LeapfrogClient {
         modBus.addListener((RegisterKeyMappingsEvent e) -> {
             e.register(Keys.POSE);
             e.register(Keys.LEAP);
+            e.register(Keys.QTE);
         });
         modBus.addListener((RegisterGuiLayersEvent e) ->
                 e.registerAboveAll(ResourceLocation.fromNamespaceAndPath(LeapfrogMod.MOD_ID, "hud"), new LeapHud()));

@@ -88,8 +88,10 @@ public final class LeapService {
         cands.sort(Comparator.comparingDouble(Cand::along));
         double[] arr = cands.stream().mapToDouble(Cand::along).toArray();
 
+        // Из позы разбега нет. Иначе стиль решает спринт в момент нажатия, а от стиля зависит и дальность.
+        boolean running = !wasPosed && p.isSprinting();
         List<Integer> chain = new ArrayList<>(ChainPlanner.chain(arr,
-                LeapConfig.REACH_MIN.get(), LeapConfig.REACH_MAX.get(), LeapConfig.LINK_GAP.get()));
+                LeapConfig.REACH_MIN.get(), LeapConfig.reachMaxFor(running), LeapConfig.LINK_GAP.get()));
         int max = LeapConfig.MAX_CHAIN.get();
         while (chain.size() > max) chain.remove(chain.size() - 1);
         if (chain.isEmpty()) {
@@ -100,9 +102,8 @@ public final class LeapService {
         List<UUID> bases = new ArrayList<>();
         for (int idx : chain) bases.add(cands.get(idx).player().getUUID());
 
-        // Из позы разбега нет: стиль O. Иначе стиль решает спринт в момент нажатия.
         if (wasPosed) PoseManager.clear(p);
-        LeapStyle style = wasPosed ? LeapStyle.O : LeapStyle.fromRunUp(p.isSprinting());
+        LeapStyle style = LeapStyle.fromRunUp(running);
         LeapSession s = new LeapSession(nextId++, p.getUUID(), style, bases, arr, chain, origin, d);
         SESSIONS.put(p.getUUID(), s);
         beginHop(p, s);
@@ -121,6 +122,7 @@ public final class LeapService {
             end(p, s, 3, false);
             return;
         }
+        s.lastBasePose = baseType;
         int idx = s.chain.get(s.hop);
         double distance = Math.max(0.6, s.hop == 0 ? s.along[idx] : s.along[idx] - alongOf(s, p));
         // При разбеге прыжок считается от точки отрыва, а всё лишнее до неё клиент пробегает сам.
@@ -267,6 +269,12 @@ public final class LeapService {
             effects(p, false, o.clipped(), land == Rating.PERFECT);
         }
 
+        // Если включено, тот, через кого перепрыгнули, встаёт из позы (при задетой спине не встаёт).
+        if (LeapConfig.STAND_UP_AFTER_JUMPED.get() && !o.clipped()) {
+            ServerPlayer jumped = p.server.getPlayerList().getPlayer(s.bases.get(s.hop));
+            if (jumped != null) PoseManager.set(jumped, PoseType.NONE);
+        }
+
         if (clean && s.hop + 1 < s.chain.size()) {
             s.hop++;
             beginHop(p, s);
@@ -288,9 +296,8 @@ public final class LeapService {
 
         int finalPose = 0;
         if (takePose && (reason == 0 || reason == 1) && LeapConfig.FINISH_IN_POSE.get()) {
-            ServerPlayer last = p.server.getPlayerList().getPlayer(s.bases.get(Math.min(s.hop, s.bases.size() - 1)));
-            PoseType t = last == null ? PoseType.O : PoseManager.get(last);
-            if (!t.active()) t = LeapConfig.defaultPose();
+            // Встаём в ту же позу, что была у последнего стоящего (даже если он уже встал после прыжка через него).
+            PoseType t = s.lastBasePose != null && s.lastBasePose.active() ? s.lastBasePose : PoseType.O;
             // Встаём, как только приземлимся и остановимся: сразу на конце захода игрок ещё может быть в воздухе.
             PoseManager.queue(p, t);
             finalPose = t.id;

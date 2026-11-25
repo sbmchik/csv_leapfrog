@@ -20,10 +20,7 @@ public final class ServerHandlers {
     public static void onPoseRequest(PoseRequestC2S msg, IPayloadContext ctx) {
         ServerPlayer p = player(ctx);
         if (p == null) return;
-        // -1 — «поза по умолчанию» из серверного конфига (клиент её не знает).
-        PoseType wanted = msg.poseId() == -1 ? ru.chsv.leapfrog.config.LeapConfig.defaultPose()
-                : PoseType.byId(msg.poseId());
-        PoseManager.set(p, wanted);
+        PoseManager.set(p, PoseType.byId(msg.poseId()));
     }
 
     public static void onLeapRequest(LeapRequestC2S msg, IPayloadContext ctx) {

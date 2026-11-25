@@ -212,9 +212,15 @@ public final class LeapHud implements LayeredDraw.Layer {
 
         java.util.List<Component> lines = new java.util.ArrayList<>();
         if (mine.active()) {
-            // Позиционные %1$s: в одной строке ключ повторяется, и счёт аргументов не должен расходиться.
-            lines.add(Component.translatable(mine == PoseType.O
-                    ? "hud.chsv_leapfrog.hint.posed.o" : "hud.chsv_leapfrog.hint.posed.v", poseKey));
+            // G ставит позу по умолчанию, Ctrl+G вторую; своя поза снимается той же комбинацией.
+            // Во всех аргументах строки используются позиции %1$s…%4$s, счёт аргументов не расходится.
+            PoseType def = ClientConfig.DEFAULT_POSE.get();
+            if (!def.active()) def = PoseType.O;
+            Component plain = poseKey;
+            Component withCtrl = Component.translatable("hud.chsv_leapfrog.ctrl", poseKey);
+            boolean onDefault = mine == def;
+            lines.add(Component.translatable("hud.chsv_leapfrog.hint.posed", poseName(mine),
+                    onDefault ? plain : withCtrl, onDefault ? withCtrl : plain, poseName(mine.next())));
             if (target) lines.add(Component.translatable("hud.chsv_leapfrog.hint.posed.jump", leapKey));
         } else if (target) {
             lines.add(Component.translatable("hud.chsv_leapfrog.hint.leap", leapKey));
@@ -285,9 +291,13 @@ public final class LeapHud implements LayeredDraw.Layer {
         g.pose().popPose();
     }
 
-    /** Показываем клавишу чехарды (она переназначаема), а не жёстко пробел. */
+    /** Показываем клавишу QTE (она переназначаема и отдельна от прыжка), а не жёстко пробел. */
     private static Component keyName() {
-        return Keys.LEAP.getTranslatedKeyMessage();
+        return Keys.QTE.getTranslatedKeyMessage();
+    }
+
+    private static Component poseName(PoseType t) {
+        return Component.translatable(t == PoseType.V ? "hud.chsv_leapfrog.pose.v" : "hud.chsv_leapfrog.pose.o");
     }
 
     private static String stageKey(QteSetup.Kind k) {

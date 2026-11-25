@@ -4,6 +4,7 @@ import net.minecraft.world.phys.Vec3;
 import ru.chsv.leapfrog.core.LeapOutcome;
 import ru.chsv.leapfrog.core.LeapPlan;
 import ru.chsv.leapfrog.core.LeapStyle;
+import ru.chsv.leapfrog.core.PoseType;
 import ru.chsv.leapfrog.core.Rating;
 
 import java.util.List;
@@ -38,6 +39,9 @@ final class LeapSession {
     long flightEnd;
     boolean landReceived;
     double landValue;
+
+    /** Поза последнего стоящего, через которого прыгаем: в такую встаём в конце, даже если он уже встал после прыжка. */
+    PoseType lastBasePose;
 
     int combo;
     int score;

@@ -119,6 +119,46 @@ public final class CoreSelfTest {
         check(LeapRules.pickFall(true, Rating.MISS, false, 0.0, 5.0) >= 0 && LeapRules.pickFall(true, Rating.MISS, false, 0.0, -3.0) >= 0,
                 "случайные вне 0..1 не ломают выбор");
 
+        // разбег в слоу-мо: симуляция по тикам (в слоу-мо тик = 1/7 секунды)
+        for (double runLen : new double[]{0.0, 1.0, 3.0, 6.0, 9.4}) {
+            double budget = LeapRules.runBudget(2.2);
+            double[] pressAt = {0.9, 1.8, 2.6};
+            double tickSec = 1.0 / 7.0;
+            double traveled = 0.0, t = 0.0, prev = 0.0;
+            int done = 0, ticksRunning = 0, ticksStalled = 0;
+            double reach = runLen - LeapRules.runReserve(runLen);
+            boolean arrived = false;
+            for (int tick = 0; tick < 400 && !arrived; tick++, t += tickSec) {
+                boolean boosted = false;
+                if (done < 3 && t >= pressAt[done]) {
+                    done++;
+                    boosted = true;
+                }
+                boolean qteDone = done >= 3;
+                double target = LeapRules.runTarget(runLen, t, budget, done, 3, qteDone);
+                double step = LeapRules.runStep(runLen, traveled, target, qteDone, boosted || (t - pressAt[Math.max(0, done - 1)] < 0.3 && done > 0));
+                check(step >= 0.0 && step <= LeapRules.RUN_SPEED * LeapRules.BURST_FACTOR + 1e-9, "шаг разбега в границах");
+                traveled += step;
+                check(traveled >= prev - 1e-12 && traveled <= runLen + 1e-9, "разбег монотонен и не выходит за длину");
+                if (!qteDone) {
+                    check(traveled <= reach + 1e-9, "до последнего нажатия не прибегает (runLen=" + runLen + ")");
+                    if (traveled < reach - 1e-6) {
+                        ticksRunning++;
+                        if (step <= 1e-9) ticksStalled++;
+                    }
+                }
+                prev = traveled;
+                if (runLen - traveled <= 0.04 || runLen <= 0.05) arrived = true;
+            }
+            check(arrived, "бегущий в итоге прибегает (runLen=" + runLen + ")");
+            check(ticksStalled == 0, "пока не дошёл до резерва, бежит каждый тик (runLen=" + runLen + ")");
+            if (runLen > 3.0) check(ticksRunning >= 8, "бежит заметно долго, а не одним рывком (runLen=" + runLen + ")");
+            check(t < 2.6 + 1.5 + 4.0, "после финального нажатия не отстаёт надолго (runLen=" + runLen + ")");
+        }
+        check(LeapRules.runTarget(5.0, 0.0, 2.0, 1, 3, false) > 0.0, "нажатие подтягивает вперёд, даже если время не прошло");
+        check(LeapRules.runTarget(5.0, 99.0, 2.0, 0, 3, false) < 5.0, "по времени до конца не добегает без финального нажатия");
+        check(LeapRules.runTarget(5.0, 0.0, 2.0, 3, 3, true) == 5.0, "после финального нажатия цель — конец разбега");
+
         System.out.println("OK: " + checks + " проверок пройдено");
     }
 }

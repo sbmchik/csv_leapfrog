@@ -118,6 +118,9 @@ public final class ClientState {
         public boolean runDone = true;
         public boolean qteDone;
         public boolean resultSent;
+        /** Время (сек), за которое разбег естественно доходит почти до точки отрыва, и конец последнего рывка от нажатия. */
+        public double runBudget;
+        public double boostUntil;
 
         public int combo;
         public int score;

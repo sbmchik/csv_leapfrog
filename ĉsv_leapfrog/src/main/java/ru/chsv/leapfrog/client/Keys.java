@@ -6,12 +6,12 @@ import net.minecraft.client.Minecraft;
 import net.neoforged.neoforge.client.settings.IKeyConflictContext;
 import net.neoforged.neoforge.client.settings.KeyConflictContext;
 
-/** Клавиши мода. Обе переназначаются в «Управление → ЧСВ Чехарда». */
+/** Клавиши мода. Все переназначаются в «Управление → ЧСВ Чехарда». */
 public final class Keys {
     public static final String CATEGORY = "key.categories.chsv_leapfrog";
 
     /**
-     * Контекст без конфликтов: по умолчанию клавиша чехарды совпадает с пробелом (прыжок), и меню управления
+     * Контекст без конфликтов: по умолчанию «перепрыгнуть» и «QTE» совпадают с пробелом (прыжок), и меню управления
      * не должно подсвечивать это красным. Рядом со стоящим в позе пробел запускает чехарду, а не обычный прыжок.
      */
     private static final IKeyConflictContext NO_CONFLICT = new IKeyConflictContext() {
@@ -27,14 +27,18 @@ public final class Keys {
     };
 
     /**
-     * Поза. {@code G} — на четвереньках (O), {@code Ctrl+G} — согнувшись (V), {@code Shift+G} — снять позу.
-     * Та же клавиша для своей позы тоже её снимает.
+     * Поза. {@code G} — поза по умолчанию (настройка defaultPose: O или V), {@code Ctrl+G} — вторая поза.
+     * Та же комбинация для своей позы её снимает. Shift ни на что не влияет: обычное приседание.
      */
     public static final KeyMapping POSE = new KeyMapping("key.chsv_leapfrog.pose",
             KeyConflictContext.IN_GAME, InputConstants.Type.KEYSYM, InputConstants.KEY_G, CATEGORY);
 
-    /** Прыжок через стоящего в позе и нажатие в QTE. По умолчанию пробел. */
+    /** Перепрыгнуть через стоящего в позе (в том числе из своей позы). По умолчанию пробел. */
     public static final KeyMapping LEAP = new KeyMapping("key.chsv_leapfrog.leap",
+            NO_CONFLICT, InputConstants.Type.KEYSYM, InputConstants.KEY_SPACE, CATEGORY);
+
+    /** Нажатие в QTE во время чехарды. По умолчанию пробел, назначается отдельно от прыжка. */
+    public static final KeyMapping QTE = new KeyMapping("key.chsv_leapfrog.qte",
             NO_CONFLICT, InputConstants.Type.KEYSYM, InputConstants.KEY_SPACE, CATEGORY);
 
     private Keys() {

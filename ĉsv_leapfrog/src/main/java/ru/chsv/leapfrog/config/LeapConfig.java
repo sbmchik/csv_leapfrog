@@ -1,15 +1,15 @@
 package ru.chsv.leapfrog.config;
 
 import net.neoforged.neoforge.common.ModConfigSpec;
-import ru.chsv.leapfrog.core.PoseType;
 
 /** Серверные (игровые) настройки. Синхронизируются с клиентами автоматически. */
 public final class LeapConfig {
     public static final ModConfigSpec SPEC;
 
-    public static final ModConfigSpec.EnumValue<PoseType> DEFAULT_POSE;
     public static final ModConfigSpec.DoubleValue REACH_MIN;
     public static final ModConfigSpec.DoubleValue REACH_MAX;
+    public static final ModConfigSpec.DoubleValue REACH_MAX_RUN;
+    public static final ModConfigSpec.BooleanValue STAND_UP_AFTER_JUMPED;
     public static final ModConfigSpec.DoubleValue LINK_GAP;
     public static final ModConfigSpec.DoubleValue DIFFICULTY;
     public static final ModConfigSpec.IntValue STUMBLE_TICKS;
@@ -26,9 +26,9 @@ public final class LeapConfig {
         String p = "chsv_leapfrog.configuration.";
 
         b.push("pose");
-        DEFAULT_POSE = b.comment("Поза по умолчанию при нажатии клавиши позы: O (на четвереньках) или V (согнувшись).")
-                .translation(p + "defaultPose")
-                .defineEnum("defaultPose", PoseType.O, PoseType.O, PoseType.V);
+        STAND_UP_AFTER_JUMPED = b.comment("Вставать из позы после того, как через тебя перепрыгнули (при задетой спине не встаёт).")
+                .translation(p + "standUpAfterJumped")
+                .define("standUpAfterJumped", false);
         EXIT_ON_HURT = b.comment("Выходить из позы, если по игроку попали.")
                 .translation(p + "exitOnHurt")
                 .define("exitOnHurt", false);
@@ -41,6 +41,10 @@ public final class LeapConfig {
         REACH_MAX = b.comment("Дальше этого расстояния (блоки) первого стоящего прыгать нельзя.")
                 .translation(p + "reachMax")
                 .defineInRange("reachMax", 7.0, 2.0, 16.0);
+        REACH_MAX_RUN = b.comment("Максимальное расстояние (блоки) до первого стоящего, когда прыгаешь с разбегом (спринтом). "
+                        + "Обычно больше reachMax: можно разбежаться издалека. Если меньше reachMax, действует reachMax.")
+                .translation(p + "reachMaxRun")
+                .defineInRange("reachMaxRun", 12.0, 2.0, 32.0);
         LINK_GAP = b.comment("Максимальный зазор между соседними стоящими, чтобы считаться одной цепочкой.")
                 .translation(p + "linkGap")
                 .defineInRange("linkGap", 3.2, 1.7, 8.0);
@@ -91,17 +95,22 @@ public final class LeapConfig {
         }
     }
 
+    /** Максимальная дальность до первого стоящего: с разбегом своя, но не меньше обычной. Общая для сервера и подсказки. */
+    public static double reachMaxFor(boolean running) {
+        double normal = reachMaxSafe();
+        if (!running) return normal;
+        try {
+            return Math.max(normal, REACH_MAX_RUN.get());
+        } catch (IllegalStateException e) {
+            return Math.max(normal, REACH_MAX_RUN.getDefault());
+        }
+    }
+
     public static double reachMinSafe() {
         try {
             return REACH_MIN.get();
         } catch (IllegalStateException e) {
             return REACH_MIN.getDefault();
         }
-    }
-
-    /** Поза по умолчанию с защитой от NONE. */
-    public static PoseType defaultPose() {
-        PoseType t = DEFAULT_POSE.get();
-        return t == PoseType.NONE ? PoseType.O : t;
     }
 }

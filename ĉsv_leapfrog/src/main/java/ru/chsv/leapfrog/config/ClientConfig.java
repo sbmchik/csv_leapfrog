@@ -1,6 +1,7 @@
 package ru.chsv.leapfrog.config;
 
 import net.neoforged.neoforge.common.ModConfigSpec;
+import ru.chsv.leapfrog.core.PoseType;
 
 /** Клиентские настройки: камера, интерфейс, фокус. */
 public final class ClientConfig {
@@ -25,10 +26,24 @@ public final class ClientConfig {
     public static final ModConfigSpec.DoubleValue HUD_SCALE;
     public static final ModConfigSpec.BooleanValue SHOW_HINTS;
     public static final ModConfigSpec.BooleanValue UI_SOUNDS;
+    public static final ModConfigSpec.EnumValue<PoseType> DEFAULT_POSE;
+    public static final ModConfigSpec.BooleanValue QTE_MOUSE;
 
     static {
         ModConfigSpec.Builder b = new ModConfigSpec.Builder();
         String p = "chsv_leapfrog.configuration.";
+
+        b.push("pose");
+        DEFAULT_POSE = b.comment("Какую позу ставит клавиша позы (G): O (на четвереньках) или V (согнувшись). Ctrl+клавиша ставит вторую.")
+                .translation(p + "defaultPose")
+                .defineEnum("defaultPose", PoseType.O, PoseType.O, PoseType.V);
+        b.pop();
+
+        b.push("controls");
+        QTE_MOUSE = b.comment("Левая кнопка мыши тоже нажимает в QTE (кроме назначенной клавиши).")
+                .translation(p + "qteMouse")
+                .define("qteMouse", true);
+        b.pop();
 
         b.push("camera");
         CAMERA_MODE = b.comment("Камера во время чехарды: третье лицо, первое лицо или не трогать.")

@@ -22,6 +22,7 @@ import net.neoforged.neoforge.client.event.RenderPlayerEvent;
 import net.neoforged.neoforge.client.event.ViewportEvent;
 import net.neoforged.neoforge.event.tick.PlayerTickEvent;
 import net.neoforged.neoforge.network.PacketDistributor;
+import ru.chsv.leapfrog.config.ClientConfig;
 import ru.chsv.leapfrog.config.LeapConfig;
 import ru.chsv.leapfrog.core.LeapRules;
 import ru.chsv.leapfrog.core.PoseType;
@@ -51,13 +52,12 @@ public final class ClientEvents {
             if (ClientState.session == null) togglePose(mc);
             return;
         }
-        boolean leapKey = Keys.LEAP.matches(key, scan);
-        boolean jumpKey = mc.options.keyJump.matches(key, scan);
+        // Отдельные назначения: «перепрыгнуть» и «нажатие в QTE». По умолчанию обе — пробел.
         if (ClientState.session != null) {
-            if (leapKey || jumpKey) QteController.onPress();
+            if (Keys.QTE.matches(key, scan)) QteController.onPress();
             return;
         }
-        if (leapKey) requestLeap(mc);
+        if (Keys.LEAP.matches(key, scan)) requestLeap(mc);
     }
 
     /** Во время QTE левая кнопка мыши тоже «нажать», а не бить и не ломать блоки. */
@@ -65,7 +65,7 @@ public final class ClientEvents {
     public void onMouse(InputEvent.MouseButton.Pre event) {
         Minecraft mc = Minecraft.getInstance();
         if (ClientState.session == null || mc.screen != null || mc.player == null) return;
-        if (event.getButton() == 0 && event.getAction() == InputConstants.PRESS) {
+        if (ClientConfig.QTE_MOUSE.get() && event.getButton() == 0 && event.getAction() == InputConstants.PRESS) {
             QteController.onPress();
             event.setCanceled(true);
         }
@@ -79,24 +79,15 @@ public final class ClientEvents {
     }
 
     /**
-     * G — поза O, Ctrl+G — поза V. Своя поза той же клавишей снимается, Shift снимает любую.
-     * Из V по G становишься O, из O по Ctrl+G становишься V.
+     * G — поза по умолчанию (настройка defaultPose), Ctrl+G — вторая поза. Та же комбинация для своей позы её снимает.
+     * Shift тут ни при чём: это обычное приседание, и в позе оно даёт новые силуэты.
      */
     private static void togglePose(Minecraft mc) {
         PoseType mine = ClientState.poseOf(mc.player.getId());
-        boolean shift = Screen.hasShiftDown();
-        PoseType want = Screen.hasControlDown() ? PoseType.V : PoseType.O;
-
-        int request;
-        if (shift) {
-            if (!mine.active()) return;
-            request = PoseType.NONE.id;
-        } else if (mine == want) {
-            request = PoseType.NONE.id;
-        } else {
-            request = want.id;
-        }
-        PacketDistributor.sendToServer(new PoseRequestC2S(request));
+        PoseType def = ClientConfig.DEFAULT_POSE.get();
+        if (!def.active()) def = PoseType.O;
+        PoseType want = Screen.hasControlDown() ? def.next() : def;
+        PacketDistributor.sendToServer(new PoseRequestC2S(mine == want ? PoseType.NONE.id : want.id));
     }
 
     private static void requestLeap(Minecraft mc) {
@@ -124,7 +115,9 @@ public final class ClientEvents {
         if (dir.lengthSqr() < 1.0E-4) return false;
         dir = dir.normalize();
         double min = LeapConfig.reachMinSafe();
-        double max = LeapConfig.reachMaxSafe();
+        // С разбегом (спринт) не из позы действует отдельная, обычно большая дальность.
+        boolean running = me.isSprinting() && !ClientState.poseOf(me.getId()).active();
+        double max = LeapConfig.reachMaxFor(running);
         for (AbstractClientPlayer o : mc.level.players()) {
             if (o == me || !ClientState.poseOf(o.getId()).active()) continue;
             double rx = o.getX() - me.getX();
@@ -155,6 +148,9 @@ public final class ClientEvents {
             // пусто
         }
         while (Keys.LEAP.consumeClick()) {
+            // пусто
+        }
+        while (Keys.QTE.consumeClick()) {
             // пусто
         }
         if (ClientState.session != null) {

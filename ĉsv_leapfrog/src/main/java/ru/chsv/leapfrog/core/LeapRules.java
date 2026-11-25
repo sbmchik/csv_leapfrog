@@ -62,4 +62,61 @@ public final class LeapRules {
         int i = (int) (Math.max(0.0, Math.min(0.999999, pick)) * pool.length);
         return pool[i];
     }
+
+    // ------------------------------------------------------------------ разбег в слоу-мо
+
+    /** Максимальный шаг рывка (блоков за тик) после нажатия QTE и на финальном отрезке: во столько раз быстрее обычного. */
+    public static final double BURST_FACTOR = 1.6;
+    /** Минимальный «трусцой» шаг, чтобы анимация бега не замирала, пока идёт QTE (блоков за тик). */
+    public static final double JOG_STEP = 0.1;
+
+    /** Сколько блоков не добегаем до точки отрыва, пока QTE не закончено: последний рывок делается после финального нажатия. */
+    public static double runReserve(double runLen) {
+        return Math.min(0.5, Math.max(0.0, runLen) * 0.2);
+    }
+
+    /** Время, за которое разбег «естественно» доходит почти до точки отрыва: суммарная длительность стадий с запасом. */
+    public static double runBudget(double sumStageSeconds) {
+        return Math.max(0.5, sumStageSeconds * 1.25);
+    }
+
+    /**
+     * Где должен быть бегущий (блоков от старта разбега). Бежит всё время QTE: по времени равномерно, каждое нажатие
+     * подтягивает его вперёд (не меньше доли пройденных стадий), после финального нажатия добегает до конца.
+     *
+     * @param runLen      длина разбега
+     * @param elapsedSec  секунд с начала QTE (реальных, слоу-мо их не растягивает)
+     * @param budgetSec   {@link #runBudget}
+     * @param stagesDone  сколько стадий уже нажато
+     * @param stagesTotal сколько стадий всего
+     * @param qteDone     все стадии нажаты
+     */
+    public static double runTarget(double runLen, double elapsedSec, double budgetSec,
+                                   int stagesDone, int stagesTotal, boolean qteDone) {
+        if (runLen <= 0.0) return 0.0;
+        if (qteDone) return runLen;
+        double reach = runLen - runReserve(runLen);
+        double byTime = reach * Math.max(0.0, Math.min(1.0, elapsedSec / Math.max(0.2, budgetSec)));
+        double byPress = stagesTotal <= 0 ? 0.0
+                : reach * Math.max(0.0, Math.min(1.0, stagesDone / (double) stagesTotal));
+        return Math.max(byTime, byPress);
+    }
+
+    /**
+     * Шаг разбега за тик.
+     *
+     * @param traveled уже пройдено вдоль разбега
+     * @param boosting только что было нажатие QTE (рывок)
+     */
+    public static double runStep(double runLen, double traveled, double target, boolean qteDone, boolean boosting) {
+        double remaining = runLen - traveled;
+        if (remaining <= 0.0) return 0.0;
+        double cap = RUN_SPEED * (qteDone || boosting ? BURST_FACTOR : 1.0);
+        double step = Math.min(Math.max(0.0, target - traveled), cap);
+        if (!qteDone) {
+            double reach = runLen - runReserve(runLen);
+            if (traveled < reach) step = Math.max(step, Math.min(JOG_STEP, reach - traveled));
+        }
+        return Math.min(step, remaining);
+    }
 }
