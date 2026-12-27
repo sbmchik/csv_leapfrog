@@ -5,4 +5,4 @@ pluginManagement {
     }
 }
 
-rootProject.name = 'chsv-leapfrog'
+rootProject.name = 'csv-leapfrog'
