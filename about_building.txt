@@ -1,0 +1,1 @@
+почему-то билдилось на 1.12.2 только, когда в его build.gradle 2860 -> 2847 переименовалось и в 0\forge-1.12.2\src\main\java\ru\csv\leapfrog\server\LeapService.java в стрчоках 142 и 309 p.mcServer -> p.server

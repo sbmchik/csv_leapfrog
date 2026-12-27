@@ -1,0 +1,43 @@
+// Forge 1.12.2: ForgeGradle 2.3 работает только с JDK 8 и Gradle 4.9 (см. README).
+buildscript {
+    repositories {
+        mavenCentral()
+        maven { name = 'forge'; url = 'https://maven.minecraftforge.net' }
+        maven { name = 'jcenter'; url = 'https://jcenter.bintray.com' }
+    }
+    dependencies {
+        classpath 'net.minecraftforge.gradle:ForgeGradle:2.3-SNAPSHOT'
+    }
+}
+apply plugin: 'net.minecraftforge.gradle.forge'
+
+version = mod_version
+group = mod_group_id
+archivesBaseName = mod_id
+
+sourceCompatibility = targetCompatibility = '1.8'
+compileJava.options.encoding = 'UTF-8'
+compileJava.sourceCompatibility = compileJava.targetCompatibility = '1.8'
+
+minecraft {
+    version = "1.12.2-14.23.5.2860"
+    runDir = "run"
+    mappings = "stable_39"
+    // Кириллица и Ĉ в аргументах запуска
+    clientJvmArgs += '-Dfile.encoding=UTF-8'
+}
+
+// Общий код правил (core) лежит рядом и тот же, что в версии 1.21.1
+sourceSets.main.java.srcDir '../core/src'
+
+processResources {
+    inputs.property "version", project.version
+    inputs.property "mcversion", project.minecraft.version
+    from(sourceSets.main.resources.srcDirs) {
+        include 'mcmod.info'
+        expand 'version': project.version, 'mcversion': project.minecraft.version
+    }
+    from(sourceSets.main.resources.srcDirs) {
+        exclude 'mcmod.info'
+    }
+}
