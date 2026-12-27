@@ -23,7 +23,7 @@ minecraft {
     version = "1.12.2-14.23.5.2860"
     runDir = "run"
     mappings = "stable_39"
-    // Кириллица и Ĉ в аргументах запуска
+    // Кириллица в аргументах запуска
     clientJvmArgs += '-Dfile.encoding=UTF-8'
 }
 

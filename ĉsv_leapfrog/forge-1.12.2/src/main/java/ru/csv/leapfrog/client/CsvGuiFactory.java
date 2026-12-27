@@ -21,7 +21,7 @@ public class CsvGuiFactory implements IModGuiFactory {
 
     @Override
     public GuiScreen createConfigGui(GuiScreen parentScreen) {
-        return new GuiConfig(parentScreen, CsvLeapfrog.MOD_ID, "\u0108SV \u0427\u0435\u0445\u0430\u0440\u0434\u0430");
+        return new GuiConfig(parentScreen, CsvLeapfrog.MOD_ID, "\u0427\u0421\u0412 \u0427\u0435\u0445\u0430\u0440\u0434\u0430");
     }
 
     @Override

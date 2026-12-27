@@ -1,4 +1,4 @@
-# ĈSV Чехарда 0.5.0
+# ЧСВ Чехарда 0.5.1
 
 - `neoforge-1.21.1/` мод для NeoForge 1.21.1 (JDK 21), см. README внутри.
 - `forge-1.12.2/` мод для Forge 1.12.2 (JDK 8, ForgeGradle 2.3), см. README внутри.

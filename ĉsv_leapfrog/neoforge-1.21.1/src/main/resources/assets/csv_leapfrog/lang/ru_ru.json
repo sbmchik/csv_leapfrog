@@ -1,5 +1,5 @@
 {
-  "key.categories.csv_leapfrog": "ĈSV Чехарда",
+  "key.categories.csv_leapfrog": "ЧСВ Чехарда",
   "key.csv_leapfrog.pose": "Поза чехарды",
   "key.csv_leapfrog.leap": "Перепрыгнуть",
   "key.csv_leapfrog.qte": "Нажатие в QTE",
@@ -36,7 +36,7 @@
   "hud.csv_leapfrog.result.abort": "Прервано",
   "hud.csv_leapfrog.result.cancel": "Сорвалось!",
   "hud.csv_leapfrog.result.score": "Счёт: %s · Комбо: x%s",
-  "csv_leapfrog.configuration.title": "ĈSV Чехарда",
+  "csv_leapfrog.configuration.title": "ЧСВ Чехарда",
   "csv_leapfrog.configuration.section.csv_leapfrog.client.toml": "Клиент",
   "csv_leapfrog.configuration.section.csv_leapfrog.client.toml.title": "Клиентские настройки",
   "csv_leapfrog.configuration.section.csv_leapfrog.server.toml": "Сервер",

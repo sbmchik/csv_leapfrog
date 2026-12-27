@@ -255,6 +255,12 @@ public final class ClientEvents {
             return;
         }
         PoseAnim.View v = Replay.isGhost(id) ? Replay.viewOf(id) : PoseAnim.of(id, partial);
+        if (v.active) {
+            // Модель с углами рук и ног ставим здесь, перед первой отрисовкой: к этому моменту рендеры точно созданы.
+            boolean slim = pl instanceof net.minecraft.client.entity.AbstractClientPlayer
+                    && "slim".equals(((net.minecraft.client.entity.AbstractClientPlayer) pl).getSkinType());
+            ClientProxy.ensureModel(event.getRenderer(), slim);
+        }
         if (!v.active) {
             renderPushed = false;
             return;

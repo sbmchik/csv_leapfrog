@@ -1,11 +1,11 @@
 [
   {
     "modid": "csv_leapfrog",
-    "name": "ĈSV Чехарда",
+    "name": "ЧСВ Чехарда",
     "description": "Чехарда O и V: прыгай через друзей, лови тайминг, строй цепочки. Для Чилового Сервера Вани.",
     "version": "${version}",
     "mcversion": "${mcversion}",
-    "authorList": ["ĈSV (Чиловый Сервер Вани)"],
+    "authorList": ["ЧСВ (Чиловый Сервер Вани)"],
     "credits": "",
     "logoFile": "",
     "screenshots": [],

@@ -1,4 +1,4 @@
-key.categories.csv_leapfrog=ĈSV Leapfrog
+key.categories.csv_leapfrog=CSV Leapfrog
 key.csv_leapfrog.pose=Leapfrog pose
 key.csv_leapfrog.leap=Leap over
 key.csv_leapfrog.qte=QTE press
@@ -35,7 +35,7 @@ hud.csv_leapfrog.result.stumble=Stumbled!
 hud.csv_leapfrog.result.abort=Aborted
 hud.csv_leapfrog.result.cancel=Interrupted!
 hud.csv_leapfrog.result.score=Score: %s · Combo: x%s
-csv_leapfrog.configuration.title=ĈSV Leapfrog
+csv_leapfrog.configuration.title=CSV Leapfrog
 csv_leapfrog.configuration.section.csv_leapfrog.client.toml=Client
 csv_leapfrog.configuration.section.csv_leapfrog.client.toml.title=Client settings
 csv_leapfrog.configuration.section.csv_leapfrog.server.toml=Server

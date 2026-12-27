@@ -6,7 +6,7 @@ import net.minecraft.client.Minecraft;
 import net.neoforged.neoforge.client.settings.IKeyConflictContext;
 import net.neoforged.neoforge.client.settings.KeyConflictContext;
 
-/** Клавиши мода. Все переназначаются в «Управление → ĈSV Чехарда». */
+/** Клавиши мода. Все переназначаются в «Управление → ЧСВ Чехарда». */
 public final class Keys {
     public static final String CATEGORY = "key.categories.csv_leapfrog";
 

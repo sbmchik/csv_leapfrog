@@ -6,7 +6,7 @@ import net.minecraftforge.client.settings.IKeyConflictContext;
 import net.minecraftforge.client.settings.KeyConflictContext;
 import org.lwjgl.input.Keyboard;
 
-/** Клавиши мода. Все переназначаются в «Настройки → Управление → ĈSV Чехарда». */
+/** Клавиши мода. Все переназначаются в «Настройки → Управление → ЧСВ Чехарда». */
 public final class Keys {
     public static final String CATEGORY = "key.categories.csv_leapfrog";
 
