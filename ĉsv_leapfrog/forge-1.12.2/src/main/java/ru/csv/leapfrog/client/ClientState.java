@@ -34,6 +34,8 @@ public final class ClientState {
     /** Пока тик меньше этого значения, ввод движения заморожен (ждём ответ сервера на запрос чехарды). */
     public static int pendingLeapUntil = -1;
     public static int lastLeapRequestTick = -1000;
+    /** Пока тик меньше этого значения, обычный прыжок подавлен (настоящий делает мод). */
+    public static int noJumpUntil = -1;
 
     /** Плавные переходы между позами (для анимации входа и выхода). */
     public static final Map<Integer, PoseChange> CHANGES = new HashMap<Integer, PoseChange>();
@@ -67,6 +69,7 @@ public final class ClientState {
         lastResult = null;
         cinemaBegan = cinemaEnded = shakeAt = -100;
         pendingLeapUntil = -1;
+        noJumpUntil = -1;
         lastLeapRequestTick = -1000;
         ticks = 0;
     }

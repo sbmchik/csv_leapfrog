@@ -50,6 +50,38 @@ public final class LeapService {
     private static final Map<UUID, Long> COOLDOWN = new HashMap<UUID, Long>();
     private static int nextId = 1;
 
+    /**
+     * Защита от кика «Flying is not enabled on this server»: во время захода клиент ведёт игрока по дуге, да ещё в слоу-мо
+     * (пакеты движения идут редко), и ваниль решает, что он «висит в воздухе» дольше 5 секунд. На сервере временно
+     * разрешаем полёт (клиенту об этом не сообщаем), а сразу после захода возвращаем как было.
+     */
+    private static final class Guard {
+        final boolean original;
+        long releaseAt = Long.MAX_VALUE;
+
+        Guard(boolean original) {
+            this.original = original;
+        }
+    }
+
+    private static final Map<UUID, Guard> GUARDS = new HashMap<UUID, Guard>();
+    private static final int GUARD_TAIL_TICKS = 60;
+
+    private static void guardOn(EntityPlayerMP p) {
+        Guard g = GUARDS.get(p.getUniqueID());
+        if (g == null) {
+            g = new Guard(p.capabilities.allowFlight);
+            GUARDS.put(p.getUniqueID(), g);
+        }
+        g.releaseAt = Long.MAX_VALUE;
+        p.capabilities.allowFlight = true;
+    }
+
+    private static void guardRelease(EntityPlayerMP p) {
+        Guard g = GUARDS.remove(p.getUniqueID());
+        if (g != null) p.capabilities.allowFlight = g.original;
+    }
+
     private LeapService() {
     }
 
@@ -130,6 +162,7 @@ public final class LeapService {
         LeapStyle style = LeapStyle.fromRunUp(running);
         LeapSession s = new LeapSession(nextId++, p.getUniqueID(), style, bases, arr, chain, origin, d);
         SESSIONS.put(p.getUniqueID(), s);
+        guardOn(p);
         beginHop(p, s);
     }
 
@@ -139,7 +172,7 @@ public final class LeapService {
 
     /** Строит план очередного прыжка и отправляет его клиенту. */
     private static void beginHop(EntityPlayerMP p, LeapSession s) {
-        EntityPlayerMP base = playerOf(p.mcServer, s.bases.get(s.hop));
+        EntityPlayerMP base = playerOf(p.server, s.bases.get(s.hop));
         PoseType baseType = base == null ? PoseType.NONE : PoseManager.get(base);
         if (!baseType.active()) {
             // Стоящий успел встать из позы: заход заканчивается здесь.
@@ -214,11 +247,23 @@ public final class LeapService {
     // ------------------------------------------------------------------ тик
 
     public static void tick(MinecraftServer server) {
+        if (!GUARDS.isEmpty()) {
+            for (UUID id : new ArrayList<UUID>(GUARDS.keySet())) {
+                EntityPlayerMP gp = playerOf(server, id);
+                Guard g = GUARDS.get(id);
+                if (gp == null) {
+                    GUARDS.remove(id);
+                } else if (!SESSIONS.containsKey(id) && gp.world.getTotalWorldTime() >= g.releaseAt) {
+                    guardRelease(gp);
+                }
+            }
+        }
         if (SESSIONS.isEmpty()) return;
         for (LeapSession s : new ArrayList<LeapSession>(SESSIONS.values())) {
             EntityPlayerMP p = playerOf(server, s.leaper);
             if (p == null || !p.isEntityAlive()) {
                 SESSIONS.remove(s.leaper);
+                if (p != null) guardRelease(p);
                 continue;
             }
             if (interrupted(server, p, s)) {
@@ -306,7 +351,7 @@ public final class LeapService {
 
         // Тому, через кого перепрыгнули чисто, сообщаем об этом: встанет ли он, решает его собственная настройка.
         if (!o.clipped()) {
-            EntityPlayerMP jumped = playerOf(p.mcServer, s.bases.get(s.hop));
+            EntityPlayerMP jumped = playerOf(p.server, s.bases.get(s.hop));
             if (jumped != null) Net.sendTo(jumped, new JumpedOverS2C());
         }
 
@@ -326,6 +371,8 @@ public final class LeapService {
      */
     private static void end(EntityPlayerMP p, LeapSession s, int reason, boolean takePose) {
         SESSIONS.remove(s.leaper);
+        Guard g = GUARDS.get(s.leaper);
+        if (g != null) g.releaseAt = p.world.getTotalWorldTime() + GUARD_TAIL_TICKS;
         COOLDOWN.put(s.leaper, p.world.getTotalWorldTime() + LeapConfig.leap.cooldownTicks);
         p.fallDistance = 0;
 
@@ -346,6 +393,7 @@ public final class LeapService {
     }
 
     public static void forget(EntityPlayerMP p) {
+        guardRelease(p);
         SESSIONS.remove(p.getUniqueID());
         COOLDOWN.remove(p.getUniqueID());
     }

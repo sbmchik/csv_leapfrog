@@ -107,6 +107,8 @@ public final class ClientEvents {
         ClientState.lastLeapRequestTick = ClientState.ticks;
         // При разбеге не тормозим: сервер запомнит спринт, а клиент добежит до точки отрыва сам.
         if (!p.isSprinting()) ClientState.pendingLeapUntil = ClientState.ticks + 10;
+        // Обычный прыжок при этом не нужен ни разу: настоящий прыжок сделает сам мод в точке отрыва.
+        ClientState.noJumpUntil = ClientState.ticks + 10;
         Net.sendToServer(new LeapRequestC2S());
     }
 
@@ -206,7 +208,10 @@ public final class ClientEvents {
             return;
         }
         // Если клавиша чехарды зажата рядом со стоящим в позе, обычный прыжок не нужен.
-        if (in.jump && Keys.LEAP.isKeyDown() && hasTarget(mc)) {
+        // Если на пробел повешены и прыжок, и чехарда, Forge отмечает нажатой только одну из двух привязок,
+        // поэтому клавишу чехарды проверяем «сырым» кодом, а не через KeyBinding.isKeyDown().
+        if (in.jump && (ClientState.ticks < ClientState.noJumpUntil
+                || (Keyboard.isKeyDown(Keys.LEAP.getKeyCode()) && hasTarget(mc)))) {
             in.jump = false;
         }
     }
@@ -332,11 +337,42 @@ public final class ClientEvents {
 
     @SubscribeEvent
     public void onDisconnect(FMLNetworkEvent.ClientDisconnectionFromServerEvent event) {
-        QteController.abortLocal();
-        Replay.reset();
-        FocusFx.reset();
-        ClientState.reset();
+        // Событие приходит из сетевого потока: работу с клиентским состоянием отдаём главному потоку.
+        Minecraft.getMinecraft().addScheduledTask(new Runnable() {
+            public void run() {
+                resetAll();
+            }
+        });
         LeapConfig.clearSync();
+    }
+
+    /** Новый мир/игрок (вход на сервер, респавн после смерти, смена измерения): никаких остатков прошлого захода. */
+    @SubscribeEvent
+    public void onJoinWorld(net.minecraftforge.event.entity.EntityJoinWorldEvent event) {
+        if (!event.getWorld().isRemote) return;
+        Minecraft mc = Minecraft.getMinecraft();
+        if (event.getEntity() != mc.player && !(event.getEntity() instanceof EntityPlayerSP)) return;
+        resetAll();
+    }
+
+    @SubscribeEvent
+    public void onConnect(FMLNetworkEvent.ClientConnectedToServerEvent event) {
+        Minecraft.getMinecraft().addScheduledTask(new Runnable() {
+            public void run() {
+                resetAll();
+            }
+        });
+    }
+
+    private static void resetAll() {
+        try {
+            QteController.abortLocal();
+            Replay.reset();
+            FocusFx.reset();
+            ClientState.reset();
+        } catch (Throwable t) {
+            ClientState.session = null;
+        }
     }
 
     @SubscribeEvent
