@@ -70,16 +70,16 @@ public final class LeapService {
     private static void guardOn(EntityPlayerMP p) {
         Guard g = GUARDS.get(p.getUniqueID());
         if (g == null) {
-            g = new Guard(p.capabilities.allowFlight);
+            g = new Guard(p.capabilities.allowFlying);
             GUARDS.put(p.getUniqueID(), g);
         }
         g.releaseAt = Long.MAX_VALUE;
-        p.capabilities.allowFlight = true;
+        p.capabilities.allowFlying = true;
     }
 
     private static void guardRelease(EntityPlayerMP p) {
         Guard g = GUARDS.remove(p.getUniqueID());
-        if (g != null) p.capabilities.allowFlight = g.original;
+        if (g != null) p.capabilities.allowFlying = g.original;
     }
 
     private LeapService() {

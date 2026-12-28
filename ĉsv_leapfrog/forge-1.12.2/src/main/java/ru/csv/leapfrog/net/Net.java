@@ -2,7 +2,7 @@ package ru.csv.leapfrog.net;
 
 import net.minecraft.entity.Entity;
 import net.minecraft.entity.player.EntityPlayerMP;
-import net.minecraft.network.Packet;
+import net.minecraft.entity.player.EntityPlayer;
 import net.minecraft.world.WorldServer;
 import net.minecraftforge.fml.common.network.NetworkRegistry;
 import net.minecraftforge.fml.common.network.simpleimpl.IMessage;
@@ -48,16 +48,20 @@ public final class Net {
         CHANNEL.sendTo(m, p);
     }
 
-    /** Всем, кто видит игрока, и ему самому. */
+    /**
+     * Всем, кто видит игрока, и ему самому. Пакет для каждого получателя собирается заново: один и тот же
+     * Packet нельзя слать нескольким игрокам (после первой записи буфер освобождается, refCnt: 0 и кик).
+     */
     public static void sendToTrackingAndSelf(EntityPlayerMP p, IMessage m) {
-        Packet<?> pk = CHANNEL.getPacketFrom(m);
-        ((WorldServer) p.world).getEntityTracker().sendToTrackingAndSelf(p, pk);
+        CHANNEL.sendTo(m, p);
+        sendToTracking(p, m);
     }
 
-    /** Всем, кто видит игрока (без него самого). */
+    /** Всем, кто видит сущность (без неё самой). */
     public static void sendToTracking(Entity e, IMessage m) {
-        Packet<?> pk = CHANNEL.getPacketFrom(m);
-        ((WorldServer) e.world).getEntityTracker().sendToTracking(e, pk);
+        for (EntityPlayer viewer : ((WorldServer) e.world).getEntityTracker().getTrackingPlayers(e)) {
+            if (viewer instanceof EntityPlayerMP && viewer != e) CHANNEL.sendTo(m, (EntityPlayerMP) viewer);
+        }
     }
 
     public static void sendToServer(IMessage m) {
