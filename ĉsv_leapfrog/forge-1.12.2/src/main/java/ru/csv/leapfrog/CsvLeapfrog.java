@@ -13,7 +13,7 @@ import ru.csv.leapfrog.server.ServerEvents;
         acceptedMinecraftVersions = "[1.12.2]", guiFactory = "ru.csv.leapfrog.client.CsvGuiFactory")
 public class CsvLeapfrog {
     public static final String MOD_ID = "csv_leapfrog";
-    public static final String VERSION = "0.5.1";
+    public static final String VERSION = "0.5.2";
 
     @SidedProxy(clientSide = "ru.csv.leapfrog.client.ClientProxy", serverSide = "ru.csv.leapfrog.CommonProxy")
     public static CommonProxy proxy;

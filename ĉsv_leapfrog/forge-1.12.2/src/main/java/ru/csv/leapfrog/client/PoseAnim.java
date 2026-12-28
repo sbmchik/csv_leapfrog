@@ -4,7 +4,7 @@ import net.minecraft.util.math.MathHelper;
 import ru.csv.leapfrog.core.PoseType;
 
 /**
- * Что делать с моделью игрока: наклон корпуса вокруг оси (через GL-матрицу) и углы конечностей (через PoseModel).
+ * Что делать с моделью игрока: наклон корпуса вокруг оси (через GL-матрицу) и углы конечностей (через PoseRenderer).
  * Углы конечностей по умолчанию «вертикально к земле»: O выглядит как стол на четырёх опорах,
  * V как человек, согнувшийся в бёдрах с опущенной головой и руками на коленях.
  */
@@ -70,7 +70,7 @@ public final class PoseAnim {
                 lerp(t, a.legZ, b.legZ), lerp(t, a.headBias, b.headBias), a.headLock || b.headLock, true);
     }
 
-    // Состояние «сейчас рисуем этого игрока»: ставится в RenderPlayerEvent.Pre, читается моделью PoseModel.
+    // Состояние «сейчас рисуем этого игрока»: ставится в RenderPlayerEvent.Pre, читается частями модели PoseRenderer.
     public static volatile int currentId = -1;
     public static volatile View current = View.NONE;
 

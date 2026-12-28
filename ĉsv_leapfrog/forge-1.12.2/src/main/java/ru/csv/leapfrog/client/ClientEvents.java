@@ -256,10 +256,8 @@ public final class ClientEvents {
         }
         PoseAnim.View v = Replay.isGhost(id) ? Replay.viewOf(id) : PoseAnim.of(id, partial);
         if (v.active) {
-            // Модель с углами рук и ног ставим здесь, перед первой отрисовкой: к этому моменту рендеры точно созданы.
-            boolean slim = pl instanceof net.minecraft.client.entity.AbstractClientPlayer
-                    && "slim".equals(((net.minecraft.client.entity.AbstractClientPlayer) pl).getSkinType());
-            ClientProxy.ensureModel(event.getRenderer(), slim);
+            // Руки и ноги модели ставят угол позы сами перед отрисовкой (один раз подменяем их в модели).
+            PoseRenderer.prepare(event.getRenderer().getMainModel());
         }
         if (!v.active) {
             renderPushed = false;
@@ -267,6 +265,19 @@ public final class ClientEvents {
         }
         PoseAnim.current = v;
         PoseAnim.currentId = id;
+
+        // Голова: ваниль ставит её угол по pitch сущности. На время отрисовки подменяем pitch, чтобы голова смотрела
+        // туда же, куда игрок, несмотря на наклон корпуса (в V опущена к груди). Вернём в Post и в конце кадра.
+        restorePitch();
+        float curPitch = pl.prevRotationPitch + (pl.rotationPitch - pl.prevRotationPitch) * partial;
+        float headPitch = v.headLock
+                ? (float) Math.toDegrees(v.headBias)
+                : MathHelper.clamp(curPitch - MathHelper.wrapDegrees(v.tilt), -71.6f, 57.3f);
+        pitchOwner = pl;
+        savedPitch = pl.rotationPitch;
+        savedPrevPitch = pl.prevRotationPitch;
+        pl.rotationPitch = headPitch;
+        pl.prevRotationPitch = headPitch;
 
         GlStateManager.pushMatrix();
         renderPushed = true;
@@ -285,8 +296,30 @@ public final class ClientEvents {
         GlStateManager.translate(-x, -y, -z);
     }
 
+    private static EntityPlayer pitchOwner;
+    private static float savedPitch, savedPrevPitch;
+
+    private static void restorePitch() {
+        if (pitchOwner != null) {
+            pitchOwner.rotationPitch = savedPitch;
+            pitchOwner.prevRotationPitch = savedPrevPitch;
+            pitchOwner = null;
+        }
+    }
+
+    /** Страховка: если рисование игрока прервал другой мод, pitch всё равно возвращается к концу кадра. */
+    @SubscribeEvent
+    public void onRenderTickEnd(TickEvent.RenderTickEvent event) {
+        if (event.phase == TickEvent.Phase.END) {
+            restorePitch();
+            PoseAnim.currentId = -1;
+            PoseAnim.current = PoseAnim.View.NONE;
+        }
+    }
+
     @SubscribeEvent
     public void onRenderPlayerPost(RenderPlayerEvent.Post event) {
+        restorePitch();
         PoseAnim.currentId = -1;
         PoseAnim.current = PoseAnim.View.NONE;
         if (renderPushed) {
